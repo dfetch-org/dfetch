@@ -43,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: cygwin/cygwin-install-action@a3d72946b163026bbd0fa9a88379ccbda4bd86bb # master
+      - uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a # master
 
       - name: Install Subversion (SVN) on Windows
         run: |
