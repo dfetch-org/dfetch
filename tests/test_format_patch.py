@@ -3,6 +3,8 @@
 # mypy: ignore-errors
 # flake8: noqa
 
+from pathlib import Path
+
 import pytest
 
 from tests.workspace import (
@@ -95,3 +97,21 @@ def test_other_patches_are_not_overwritten(tmp_path, monkeypatch):
 
     assert (main / "lib.patch").read_text() == original
     assert (main / "formatted-lib.patch").read_text() == original
+
+
+def test_line_endings_are_not_translated(tmp_path, monkeypatch):
+    """Text files on Windows get CRLF line endings, that would change the patch."""
+    write_text = Path.write_text
+
+    def windows_write_text(self, data, encoding=None, errors=None, newline=None):
+        return write_text(self, data, encoding, errors, newline or "\r\n")
+
+    monkeypatch.setattr(Path, "write_text", windows_write_text)
+
+    files = {"src/a.c": b"1\r\n5\r\n"}
+    _, main = _patched(tmp_path, monkeypatch, "src", {"a.c": b"2\r\n5\r\n"}, files)
+    assert dfetch("format-patch", "--output-directory", "out")
+
+    for patch in (main / "lib.patch", main / "out" / "lib.patch"):
+        assert b"+2\r\n" in patch.read_bytes()
+        assert b"\r\r\n" not in patch.read_bytes()
