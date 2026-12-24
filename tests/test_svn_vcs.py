@@ -209,8 +209,20 @@ def _svn_config(tmp_path, monkeypatch):
         ("[miscellany]\nglobal-ignores = %(a)s\na = %(b)s\nb = *.o\n", True),
         ("[miscellany]\nglobal-ignores = %(a)s\n[DEFAULT]\na = *.o\n", True),
         ("[miscellany]\nglobal-ignores = %(unknown)s 100% *.o\n", True),
-        ("[miscellany]\nglobal-ignores = %(global-ignores)s *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(a)s *.x %(a)s\na = *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(global-ignores)s *.o\n", False),
+        ("[miscellany]\nglobal-ignores = *.o %(a)s\na = %(b)s\nb = %(a)s\n", False),
         ("[miscellany]\nglobal-ignores = *.o\n[Miscellany]\nglobal-ignores =\n", False),
+        (
+            (
+                "[miscellany]\nglobal-ignores = *.o\n[Miscellany]\nglobal-ignores = *.o\n"
+                "[miscellany]\nglobal-ignores =\n"
+            ),
+            False,
+        ),
+        ("[DEFAULT]\nglobal-ignores = *.c\n", True),
+        ("[DEFAULT]\nglobal-ignores = *.c\n[miscellany]\n", True),
+        ("[DEFAULT]\nglobal-ignores = *.c\n[miscellany]\na = b\n", False),
         ("this is no valid configuration", True),
     ],
 )
