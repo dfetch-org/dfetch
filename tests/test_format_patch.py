@@ -71,3 +71,27 @@ def test_crlf_patch_survives_update_and_format(tmp_path, monkeypatch):
     assert dfetch("format-patch", "--output-directory", "out")
     sh("git", "apply", main / "out" / "lib.patch", cwd=remote)
     assert (remote / "src" / "a.c").read_bytes() == changed["a.c"]
+
+
+def test_explicit_output_directory_replaces_the_original(tmp_path, monkeypatch):
+    """Naming the directory of the patch is a request to replace it."""
+    _, main = _patched(tmp_path, monkeypatch, "src", {"a.c": "2\n"})
+
+    assert dfetch("format-patch", "--output-directory", ".")
+
+    assert "a/src/a.c" in (main / "lib.patch").read_text()
+    assert not (main / "formatted-lib.patch").exists()
+
+
+def test_other_patches_are_not_overwritten(tmp_path, monkeypatch):
+    """The name of the formatted patch can already be in use by another patch."""
+    remote, main = _patched(tmp_path, monkeypatch, "src", {"a.c": "2\n"})
+    original = (main / "lib.patch").read_text()
+    (main / "formatted-lib.patch").write_text(original)
+    patches = "\n      - lib.patch\n      - formatted-lib.patch"
+    write_manifest(main, project("lib", remote, src="src", patch=patches))
+
+    assert dfetch("format-patch")
+
+    assert (main / "lib.patch").read_text() == original
+    assert (main / "formatted-lib.patch").read_text() == original
