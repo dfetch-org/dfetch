@@ -44,8 +44,9 @@ def test_original_patch_is_not_overwritten(tmp_path, monkeypatch):
         ("src", {"a.c": "2\n"}),
         ("src", {"new.c": "new\n"}),
         ("src", {"a.c": "2\n", "new.c": "new\n"}),
+        ("src/a.c", {"a.c": "2\n"}),
     ],
-    ids=["modified", "new file", "modified and new"],
+    ids=["modified", "new file", "modified and new", "single file"],
 )
 def test_formatted_patch_applies_upstream(tmp_path, monkeypatch, src, changes):
     """Upstream can use the formatted patch as is."""
