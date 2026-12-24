@@ -32,6 +32,7 @@ import dfetch.commands.command
 import dfetch.manifest.project
 import dfetch.project
 from dfetch.log import get_logger
+from dfetch.manifest.manifest import Manifest
 from dfetch.project import create_super_project
 from dfetch.project.gitsubproject import GitSubProject
 from dfetch.project.subproject import SubProject
@@ -70,12 +71,12 @@ class FormatPatch(dfetch.commands.command.Command):
             "--output-directory",
             metavar="<output_directory>",
             type=str,
-            default=".",
+            default=None,
             help=(
                 "Directory to write formatted patches to "
                 "(default: current working directory). "
-                "The output file is named after the patch, it is prefixed with "
-                "'formatted-' if it would replace the original patch there."
+                "The output file is named after the patch. Without this option it is "
+                "prefixed with 'formatted-' if it would replace an original patch."
             ),
         )
 
@@ -85,13 +86,19 @@ class FormatPatch(dfetch.commands.command.Command):
 
         had_errors: bool = False
 
-        output_dir_path = pathlib.Path(args.output_directory).resolve()
+        output_dir_path = pathlib.Path(args.output_directory or ".").resolve()
 
         check_no_path_traversal(output_dir_path, superproject.root_directory)
 
         output_dir_path.mkdir(parents=True, exist_ok=True)
 
         with in_directory(superproject.root_directory):
+            # The original patches are still needed for the next update, only replace
+            # them if their directory was explicitly chosen as output directory.
+            reserved: set[pathlib.Path] = set()
+            if args.output_directory is None:
+                reserved = _all_patches(superproject.manifest)
+
             for project in superproject.manifest.selected_projects(args.projects):
                 try:
                     subproject = dfetch.project.create_sub_project(project)
@@ -124,7 +131,9 @@ class FormatPatch(dfetch.commands.command.Command):
                         )
                         patch.add_prefix(_upstream_prefix(subproject))
 
-                        output_patch_file = _output_path(output_dir_path, patch_file)
+                        output_patch_file = _output_path(
+                            output_dir_path, patch_file, reserved
+                        )
                         output_patch_file.write_text(
                             patch.dump_header(patch_info) + patch.dump(),
                             encoding="utf-8",
@@ -143,16 +152,22 @@ class FormatPatch(dfetch.commands.command.Command):
             raise RuntimeError()
 
 
-def _output_path(output_dir: pathlib.Path, patch_file: str) -> pathlib.Path:
-    """Determine where to write the formatted patch.
+def _all_patches(manifest: Manifest) -> set[pathlib.Path]:
+    """List the patches of all projects in the *manifest*."""
+    return {
+        pathlib.Path(patch).resolve()
+        for project in manifest.projects
+        for patch in project.patch
+    }
 
-    The original patch is still needed for the next update, so it isn't
-    overwritten unless its directory was explicitly chosen as output directory.
-    """
-    source = pathlib.Path(patch_file)
-    output = output_dir / source.name
-    if output_dir == pathlib.Path.cwd() and output == source.resolve():
-        output = output_dir / f"formatted-{source.name}"
+
+def _output_path(
+    output_dir: pathlib.Path, patch_file: str, reserved: set[pathlib.Path]
+) -> pathlib.Path:
+    """Determine where to write the formatted patch without replacing a *reserved* file."""
+    output = output_dir / pathlib.Path(patch_file).name
+    while output.resolve() in reserved:
+        output = output.with_name(f"formatted-{output.name}")
     return output
 
 

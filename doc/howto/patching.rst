@@ -385,7 +385,8 @@ This writes a formatted copy of each patch to the current directory.  A copy
 gets the same name as the patch; if the patch itself already lives there, the
 copy is prefixed with ``formatted-`` (e.g. ``formatted-some-project.patch``), so
 the original stays ready for your next update.  Use ``--output-directory`` to
-place the formatted files in a specific location:
+place the formatted files in a specific location, there each copy always keeps
+the name of the patch:
 
 .. code-block:: console
 
