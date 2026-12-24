@@ -6,6 +6,7 @@ import copy
 import datetime
 import difflib
 import hashlib
+import os
 import re
 import stat
 from collections.abc import Sequence
@@ -17,6 +18,7 @@ from pathlib import Path
 import patch_ng
 
 from dfetch.log import configure_external_logger
+from dfetch.util.util import check_no_path_traversal
 
 configure_external_logger("patch_ng")
 
@@ -163,6 +165,14 @@ class Patch:
 
     def apply(self, root: str = ".", fuzz: bool = True) -> PatchResult:
         """Apply this patch to a filesystem root."""
+        # patch_ng can only create files with UTF-8 content
+        non_utf8_files = [item for item in self._patchset.items if _is_non_utf8(item)]
+        self._patchset.items = [
+            item for item in self._patchset.items if item not in non_utf8_files
+        ]
+        for item in non_utf8_files:
+            _create_file(item, root)
+
         if not self._patchset.apply(strip=0, root=root, fuzz=fuzz):
             raise RuntimeError(
                 f'Applying patch "{self.path or "<inline patch>"}" failed'
@@ -314,6 +324,25 @@ class Patch:
 def _decode(data: bytes) -> str:
     """Decode patch content, keeping bytes that aren't UTF-8 as surrogate escapes."""
     return data.decode("utf-8", errors="surrogateescape")
+
+
+def _is_non_utf8(item: patch_ng.Patch) -> bool:
+    """Check if *item* adds a file with content that is not valid UTF-8."""
+    if item.source != b"/dev/null":
+        return False
+    try:
+        b"".join(item.hunks[0].text).decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def _create_file(item: patch_ng.Patch, root: str) -> None:
+    """Create the file that is added by *item*, with exactly the bytes in the patch."""
+    path = Path(root, os.fsdecode(item.target))
+    check_no_path_traversal(path, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"".join(line[1:] for line in item.hunks[0].text))
 
 
 def _git_header(source: bytes, target: bytes) -> list[bytes]:
