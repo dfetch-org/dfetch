@@ -78,11 +78,11 @@ class Update(dfetch.commands.command.Command):
         superproject = create_super_project()
 
         had_errors: bool = False
-        destinations: list[str] = [
-            os.path.realpath(project.destination)
-            for project in superproject.manifest.projects
-        ]
         with in_directory(superproject.root_directory):
+            destinations: list[str] = [
+                os.path.realpath(project.destination)
+                for project in superproject.manifest.projects
+            ]
             for project in superproject.manifest.selected_projects(args.projects):
                 try:
                     self._check_destination(project, destinations)
