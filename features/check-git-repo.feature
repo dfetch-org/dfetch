@@ -233,7 +233,8 @@ Feature: Checking dependencies from a git repository
         Then the output starts with:
             """
             Dfetch (0.14.4)
-            >>>git ls-remote --heads --tags https://github.com/dfetch-org/test-repo-private.git<<< returned 128:
+              private-repo:
+              > >>>git ls-remote --heads --tags https://github.com/dfetch-org/test-repo-private.git<<< returned 128:
             """
 
     Scenario: SSH issues
@@ -250,7 +251,8 @@ Feature: Checking dependencies from a git repository
         Then the output starts with:
             """
             Dfetch (0.14.4)
-            >>>git ls-remote --heads --tags git@github.com:dfetch-org/test-repo-private.git<<< returned 128:
+              private-repo:
+              > >>>git ls-remote --heads --tags git@github.com:dfetch-org/test-repo-private.git<<< returned 128:
             """
 
     Scenario: Check with empty manifest does nothing

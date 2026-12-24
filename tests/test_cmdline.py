@@ -62,3 +62,8 @@ def test_run_on_cmdline(name, cmd, cmd_result, expectation):
 def test_decode_subprocess_output(name, data, expected):
     """Decode UTF-8 and CP1252 output, replacing bytes undecodable in both."""
     assert decode_subprocess_output(data) == expected, name
+
+
+def test_subprocess_error_is_a_runtime_error():
+    """Commands handle a RuntimeError per project, a failing tool should be no different."""
+    assert issubclass(SubprocessCommandError, RuntimeError)

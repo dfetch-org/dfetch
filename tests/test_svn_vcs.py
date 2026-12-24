@@ -1,10 +1,12 @@
 """Unit tests for SvnRepo.export() argument safety."""
 
+import os
 from unittest.mock import patch
 
 import pytest
 
-from dfetch.vcs.svn import SvnRepo, _match_auto_props_eol_style
+from dfetch.vcs.svn import SvnRemote, SvnRepo, _match_auto_props_eol_style
+from tests.workspace import requires_svn, sh, svn_repo
 
 
 def test_export_with_revision_passes_correct_args():
@@ -156,3 +158,18 @@ def test_export_rejects_non_digit_revision():
         with pytest.raises(ValueError):
             SvnRepo.export("svn://example.com/repo", rev="--revision 12345")
         mock_run.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions
+# ---------------------------------------------------------------------------
+
+
+@requires_svn
+def test_browse_tag(tmp_path):
+    """``trunk`` and ``branches`` don't have a directory with the name of the tag."""
+    url = svn_repo(tmp_path / "repo", {"a": "1"})
+    sh("svn", "copy", "-m", "Tag", f"{url}/trunk", f"{url}/tags/v1")
+
+    with SvnRemote(url).browse_tree("v1") as ls:
+        assert ls("") == [("a", False)]

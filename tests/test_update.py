@@ -4,6 +4,7 @@
 # flake8: noqa
 
 import argparse
+import tarfile
 from pathlib import Path
 from unittest.mock import ANY, Mock, patch
 
@@ -12,6 +13,17 @@ import pytest
 from dfetch.commands.update import Update
 from dfetch.manifest.project import ProjectEntry
 from tests.manifest_mock import mock_manifest
+from tests.workspace import (
+    dfetch,
+    git_commit,
+    git_superproject,
+    list_files,
+    project,
+    requires_svn,
+    svn_repo,
+    write_files,
+    write_manifest,
+)
 
 DEFAULT_ARGS = argparse.Namespace(no_recommendations=False)
 DEFAULT_ARGS.force = False
@@ -162,3 +174,23 @@ def test_check_non_overlapping_destinations(name, real_path, destinations):
     Update._check_overlapping_destination(
         ProjectEntry.from_yaml({"name": "a"}), destinations, real_path
     )
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(name="remote")
+def _remote(tmp_path):
+    return git_commit(tmp_path / "remote", {"a": "1"})
+
+
+def test_failing_project_does_not_stop_the_others(tmp_path, monkeypatch, remote):
+    """The remaining projects are still fetched if one of them fails."""
+    main = tmp_path / "super"
+    write_manifest(main, project("bad", remote, branch="nope"), project("ok", remote))
+    monkeypatch.chdir(main)
+
+    assert not dfetch("update")
+    assert list_files(main / "ok") == ["a"]
