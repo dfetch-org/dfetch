@@ -169,7 +169,7 @@ class Diff(dfetch.commands.command.Command):
                 project.name,
                 f"Generating patch {patch_path} {msg} in {superproject.root_directory}",
             )
-            patch_path.write_text(patch, encoding="UTF-8")
+            patch_path.write_text(patch, encoding="UTF-8", errors="surrogateescape")
         else:
             logger.print_info_line(project.name, f"No diffs found {msg}")
 

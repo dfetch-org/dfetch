@@ -599,7 +599,11 @@ class GitLocalRepo:
         ignore: Sequence[str] | None = None,
         reverse: bool = False,
     ) -> str:
-        """Generate a relative diff patch."""
+        """Generate a relative diff patch.
+
+        Bytes that are not valid UTF-8 are kept as surrogate escapes, so the
+        patch can be written to disk unaltered.
+        """
         with in_directory(self._path):
             cmd = [
                 "git",
@@ -618,7 +622,7 @@ class GitLocalRepo:
 
             result = run_on_cmdline(logger, cmd)
 
-        return str(result.stdout.decode())
+        return str(result.stdout.decode(errors="surrogateescape"))
 
     def ignored_files(self) -> Sequence[str]:
         """List of ignored files in this repository.

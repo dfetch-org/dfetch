@@ -132,6 +132,7 @@ class FormatPatch(dfetch.commands.command.Command):
                         output_patch_file.write_text(
                             patch.dump_header(patch_info) + patch.dump(),
                             encoding="utf-8",
+                            errors="surrogateescape",
                         )
 
                         logger.print_info_line(

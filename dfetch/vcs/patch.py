@@ -86,13 +86,13 @@ class Patch:
     @staticmethod
     def from_string(data: str) -> Patch:
         """Create patch object from str."""
-        return Patch.from_bytes(data.encode("UTF-8"))
+        return Patch.from_bytes(data.encode("UTF-8", errors="surrogateescape"))
 
     @staticmethod
     def _unified_diff_new_file(path: Path, target: str) -> list[str]:
         """Create a unified diff for a new file, keeping its exact line endings."""
         with path.open(
-            "r", encoding="utf-8", errors="replace", newline="\n"
+            "r", encoding="utf-8", errors="surrogateescape", newline="\n"
         ) as new_file:
             lines = new_file.readlines()
 
@@ -179,9 +179,9 @@ class Patch:
 
         for p in self._patchset.items:
             for headline in p.header:
-                patch_lines.append(headline.rstrip(b"\r\n").decode("utf-8"))
+                patch_lines.append(_decode(headline.rstrip(b"\r\n")))
 
-            source, target = p.source.decode("utf-8"), p.target.decode("utf-8")
+            source, target = _decode(p.source), _decode(p.target)
             if p.type == patch_ng.GIT:
                 if source != "/dev/null":
                     source = "a/" + source
@@ -195,7 +195,7 @@ class Patch:
                     f"@@ -{h.startsrc},{h.linessrc} +{h.starttgt},{h.linestgt} @@"
                 )
                 for line in h.text:
-                    patch_lines.append(line.removesuffix(b"\n").decode("utf-8"))
+                    patch_lines.append(_decode(line.removesuffix(b"\n")))
         return "\n".join(patch_lines) + "\n" if patch_lines else ""
 
     def dump_header(self, patch_info: PatchInfo) -> str:
@@ -212,7 +212,7 @@ class Patch:
         if not reversed_text:
             raise RuntimeError("Failed to reverse patch")
         self._patchset = self.from_bytes(  # pylint: disable=protected-access
-            reversed_text.encode("utf-8")
+            reversed_text.encode("utf-8", errors="surrogateescape")
         )._patchset
         return self
 
@@ -311,6 +311,11 @@ class Patch:
         return self
 
 
+def _decode(data: bytes) -> str:
+    """Decode patch content, keeping bytes that aren't UTF-8 as surrogate escapes."""
+    return data.decode("utf-8", errors="surrogateescape")
+
+
 def _git_header(source: bytes, target: bytes) -> list[bytes]:
     """Create the git header for a file, ``/dev/null`` marks an added/deleted file."""
     if source == b"/dev/null":
@@ -338,7 +343,7 @@ def _git_blob_sha1(path: Path) -> str:
 
 def _reverse_patch(patch_text: str) -> str:
     """Reverse the given patch."""
-    patch = patch_ng.fromstring(patch_text.encode("utf-8"))
+    patch = patch_ng.fromstring(patch_text.encode("utf-8", errors="surrogateescape"))
 
     reverse_patch_lines: list[bytes] = []
 
@@ -380,7 +385,7 @@ def _reverse_patch(patch_text: str) -> str:
             reverse_patch_lines.extend(hunk_lines)
         reverse_patch_lines.append(b"")  # blank line between files
 
-    return (b"\n".join(reverse_patch_lines)).decode(encoding="UTF-8")
+    return _decode(b"\n".join(reverse_patch_lines))
 
 
 @dataclass

@@ -178,7 +178,9 @@ class UpdatePatch(dfetch.commands.command.Command):
 
         if patch_text:
             logger.print_info_line(project_name, f'Updating patch "{patch_to_update}"')
-            patch_path.write_text(patch_text, encoding="UTF-8")
+            patch_path.write_text(
+                patch_text, encoding="UTF-8", errors="surrogateescape"
+            )
         else:
             logger.print_info_line(
                 project_name,
