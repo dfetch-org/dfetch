@@ -27,7 +27,6 @@ to make them usable for the upstream project.
 import argparse
 import os
 import pathlib
-import re
 
 import dfetch.commands.command
 import dfetch.manifest.project
@@ -123,9 +122,7 @@ class FormatPatch(dfetch.commands.command.Command):
                         patch = Patch.from_file(patch_file).convert_type(
                             _determine_target_patch_type(subproject)
                         )
-                        patch.add_prefix(
-                            re.split(r"\*", subproject.source, 1)[0].rstrip("/")
-                        )
+                        patch.add_prefix(_upstream_prefix(subproject))
 
                         output_patch_file = _output_path(output_dir_path, patch_file)
                         output_patch_file.write_text(
@@ -157,6 +154,20 @@ def _output_path(output_dir: pathlib.Path, patch_file: str) -> pathlib.Path:
     if output_dir == pathlib.Path.cwd() and output == source.resolve():
         output = output_dir / f"formatted-{source.name}"
     return output
+
+
+def _upstream_prefix(subproject: SubProject) -> str:
+    """Determine the directory upstream that the patch paths are relative to."""
+    source = subproject.source.rstrip("/")
+    if "*" in source:
+        return source.split("*", maxsplit=1)[0].rstrip("/")
+
+    # The directory of a single file isn't part of the patch, but its name is.
+    file = pathlib.PurePosixPath(source)
+    destination = pathlib.Path(subproject.local_path)
+    if destination.is_file() or (file.suffix and (destination / file.name).is_file()):
+        return "" if file.parent == file.parent.parent else str(file.parent)
+    return source
 
 
 def _determine_target_patch_type(subproject: SubProject) -> PatchType:
