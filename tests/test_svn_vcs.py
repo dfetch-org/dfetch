@@ -206,6 +206,11 @@ def _svn_config(tmp_path, monkeypatch):
         ("[miscellany]\n# global-ignores = x\n", True),
         ("[miscellany]\nglobal-ignores =\n", False),
         ("[miscellany]\nglobal-ignores = *.x\n  *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(a)s\na = %(b)s\nb = *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(a)s\n[DEFAULT]\na = *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(unknown)s 100% *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(global-ignores)s *.o\n", True),
+        ("[miscellany]\nglobal-ignores = *.o\n[Miscellany]\nglobal-ignores =\n", False),
         ("this is no valid configuration", True),
     ],
 )
@@ -217,11 +222,15 @@ def test_default_ignores_can_be_configured(svn_config, config, expected):
         assert ("*.o" in SvnRepo._global_ignores("lib")) == expected
 
 
-def test_inherited_ignores_can_contain_spaces():
-    """Each line of the property is a pattern."""
-    props = os.linesep.join([". - cache data", "*.gen", "", "lib - *.tmp", ""])
+@requires_svn
+def test_inherited_ignores_are_read_exactly(tmp_path, monkeypatch):
+    """Each line of the property is a pattern, on any level above the directory."""
+    working_copy = tmp_path / "wc"
+    sh("svn", "checkout", svn_repo(tmp_path / "remote", {"lib/a": "1"}), working_copy)
+    monkeypatch.chdir(working_copy)
+    for directory, patterns in ((".", "a - b\ncache data\n"), ("trunk/lib", "*.gen")):
+        sh("svn", "propset", "svn:global-ignores", patterns, directory)
 
-    with patch.object(SvnRepo, "_inherited_property", return_value=props):
-        ignores = SvnRepo._global_ignores("lib")
+    ignores = SvnRepo._global_ignores("trunk/lib")
 
-    assert ignores[-3:] == ["cache data", "*.gen", "*.tmp"]
+    assert sorted(ignores[-3:]) == ["*.gen", "a - b", "cache data"]
