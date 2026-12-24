@@ -21,6 +21,7 @@ Release 0.15.0 (unreleased)
 * Fix patches with new files being rejected by ``git apply`` and ``git am`` (#1461)
 * Fix patches losing Windows line endings (#1461)
 * Fix ``diff`` crashing on content that isn't UTF-8 (#1461)
+* Fix ``diff`` crashing on non-ASCII file names (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
