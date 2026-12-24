@@ -421,7 +421,10 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
         Returns:
             Version: Could be None of no on disk version
         """
-        if not os.path.exists(self.__metadata.path):
+        # Metadata of a single file is stored next to it, so it can outlive the file
+        if not os.path.exists(self.__metadata.path) or not os.path.exists(
+            self.local_path
+        ):
             return None
 
         try:
@@ -496,7 +499,7 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
         """
         logger.debug(f"Checking if there were local changes in {self.local_path}")
         on_disk_hash = self._on_disk_hash()
-        if not on_disk_hash:
+        if not on_disk_hash or not os.path.exists(self.local_path):
             return False
 
         skiplist = [self.__metadata.FILENAME] + list(files_to_ignore)
