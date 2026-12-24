@@ -89,14 +89,14 @@ class Patch:
         return Patch.from_bytes(data.encode("UTF-8"))
 
     @staticmethod
-    def _unified_diff_new_file(path: Path) -> list[str]:
+    def _unified_diff_new_file(path: Path, target: str) -> list[str]:
         """Create a unified diff for a new file."""
         with path.open("r", encoding="utf-8", errors="replace") as new_file:
             lines = new_file.readlines()
 
         return list(
             difflib.unified_diff(
-                [], lines, fromfile="/dev/null", tofile=str(path), lineterm="\n"
+                [], lines, fromfile="/dev/null", tofile=target, lineterm="\n"
             )
         )
 
@@ -104,7 +104,9 @@ class Patch:
     def _for_new_file(file_path: str | Path, patch_type: PatchType) -> Patch:
         """Create a patch for a new untracked file, preserving file mode."""
         path = Path(file_path)
-        diff = Patch._unified_diff_new_file(path)
+        # Git rejects patches if the paths are not the same as in the "diff --git" line
+        target = f"b/{file_path}" if patch_type == PatchType.GIT else str(path)
+        diff = Patch._unified_diff_new_file(path, target)
 
         if not diff:
             return Patch.empty().convert_type(patch_type)
@@ -275,13 +277,7 @@ class Patch:
 
         if required.value == patch_ng.GIT:
             for file in self._patchset.items:
-                file.header = [
-                    b"diff --git "
-                    + _rewrite_path(b"a/", file.source)
-                    + b" "
-                    + _rewrite_path(b"b/", file.target)
-                    + b"\n"
-                ]
+                file.header = _git_header(file.source, file.target)
                 file.type = required.value
         elif required.value == patch_ng.SVN:
             for file in self._patchset.items:
@@ -311,6 +307,17 @@ class Patch:
             )
 
         return self
+
+
+def _git_header(source: bytes, target: bytes) -> list[bytes]:
+    """Create the git header for a file, ``/dev/null`` marks an added/deleted file."""
+    if source == b"/dev/null":
+        paths, extra = (target, target), [b"new file mode 100644\n"]
+    elif target == b"/dev/null":
+        paths, extra = (source, source), [b"deleted file mode 100644\n"]
+    else:
+        paths, extra = (source, target), []
+    return [b"diff --git a/%b b/%b\n" % paths, *extra]
 
 
 def _git_mode(path: Path) -> str:
