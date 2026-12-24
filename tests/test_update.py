@@ -194,3 +194,18 @@ def test_failing_project_does_not_stop_the_others(tmp_path, monkeypatch, remote)
 
     assert not dfetch("update")
     assert list_files(main / "ok") == ["a"]
+
+
+def test_failed_update_keeps_the_vendored_copy(tmp_path, monkeypatch, remote):
+    """A typo in the manifest should not cost you the files you had."""
+    main = git_superproject(tmp_path / "super", project("lib", remote))
+    write_manifest(main, project("lib", remote, branch="nope"))
+    monkeypatch.chdir(main)
+
+    assert not dfetch("update")
+    assert list_files(main / "lib") == ["a"]
+    assert sorted(path.name for path in main.iterdir()) == [
+        ".git",
+        "dfetch.yaml",
+        "lib",
+    ]
