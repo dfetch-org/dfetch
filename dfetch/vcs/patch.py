@@ -344,7 +344,7 @@ def _is_non_utf8(item: patch_ng.Patch) -> bool:
 
 def _create_file(item: patch_ng.Patch, root: str) -> None:
     """Create the file that is added by *item*, with exactly the bytes in the patch."""
-    path = Path(root, os.fsdecode(item.target))
+    path = Path(root, os.fsdecode(item.target or b""))
     check_no_path_traversal(path, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"".join(line[1:] for line in item.hunks[0].text))

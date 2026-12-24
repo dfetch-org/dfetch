@@ -115,10 +115,26 @@ def _self_and_ancestors(directory: str) -> Generator[str, None, None]:
 
 
 # Ignored by svn itself, unless configured otherwise by the user.
-_DEFAULT_IGNORES = (
-    "*.o *.lo *.la *.al .libs *.so *.so.[0-9]* *.a *.pyc *.pyo __pycache__ "
-    "*.rej *~ #*# .#* .*.swp .DS_Store [Tt]humbs.db"
-).split()
+_DEFAULT_IGNORES = [
+    "*.o",
+    "*.lo",
+    "*.la",
+    "*.al",
+    ".libs",
+    "*.so",
+    "*.so.[0-9]*",
+    "*.a",
+    "*.pyc",
+    "*.pyo",
+    "__pycache__",
+    "*.rej",
+    "*~",
+    "#*#",
+    ".#*",
+    ".*.swp",
+    ".DS_Store",
+    "[Tt]humbs.db",
+]
 
 
 def _without_matches(names: list[str], patterns: Sequence[str]) -> list[str]:

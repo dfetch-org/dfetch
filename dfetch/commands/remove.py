@@ -85,9 +85,9 @@ class Remove(dfetch.commands.command.Command):
 
 def _remove_from_disk(destination: str) -> None:
     """Remove a project, and its metadata when that is stored next to it."""
-    in_directory = os.path.isdir(destination)
+    is_directory = os.path.isdir(destination)
     safe_rm(destination)
 
     metadata_path = Metadata.single_file_path(destination)
-    if not in_directory and os.path.isfile(metadata_path):
+    if not is_directory and os.path.isfile(metadata_path):
         safe_rm(metadata_path)
