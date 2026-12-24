@@ -10,6 +10,7 @@ import contextlib
 import glob
 import os
 import re
+import tempfile
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -293,21 +294,37 @@ def _apply_move(chosen: Path, repo_root: Path, remote: str) -> None:
     # recursively after checkout anyway.
     for name in (METADATA_DIR, GIT_MODULES_FILE):
         safe_rm(chosen / name, within=chosen)
-    try:
-        move_directory_contents(str(chosen), ".")
-    except FileNotFoundError:
-        logger.warning(
-            f"The 'src:' filter '{chosen}' didn't match any files from '{remote}'"
-        )
-        return
     parts = chosen.relative_to(repo_root).parts
-    if parts:
+    if not parts:
+        return
+    # Go through a staging directory: *chosen* can contain an entry that has the
+    # same name as its own top-level parent (e.g. ``src: pkg`` with ``pkg/pkg``).
+    with tempfile.TemporaryDirectory(prefix=".dfetch-", dir=repo_root) as staging:
         try:
-            safe_rm(repo_root / parts[0], within=repo_root)
+            move_directory_contents(str(chosen), staging)
         except FileNotFoundError:
-            logger.debug(
-                f"Nothing left to remove at '{repo_root / parts[0]}' after moving '{chosen}' for '{remote}'"
+            logger.warning(
+                f"The 'src:' filter '{chosen}' didn't match any files from '{remote}'"
             )
+            return
+        safe_rm(repo_root / parts[0], within=repo_root)
+        _clear_name_clashes(Path(staging), repo_root)
+        move_directory_contents(staging, str(repo_root))
+
+
+def _clear_name_clashes(staging: Path, repo_root: Path) -> None:
+    """Make sure every entry in *staging* can be moved into *repo_root*.
+
+    License files retained from the root of the repository win, just like they
+    do for svn and archive projects. Anything else makes place for the entry
+    that was explicitly asked for with ``src:``.
+    """
+    for entry in list(staging.iterdir()):
+        existing = repo_root / entry.name
+        if not os.path.lexists(existing):
+            continue
+        keep_existing = existing.is_file() and is_license_file(existing.name)
+        safe_rm(entry if keep_existing else existing, within=repo_root)
 
 
 def move_src_folder_up(remote: str, src: str) -> None:
