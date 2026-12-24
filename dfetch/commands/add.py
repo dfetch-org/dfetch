@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import os
 from collections.abc import Generator
+from pathlib import Path
 
 from rich.prompt import Confirm, Prompt
 
@@ -462,10 +464,12 @@ def _ask_name(default: str, manifest: Manifest) -> str:
 def _validate_destination(dst: str, manifest: Manifest) -> None:
     """Raise ValueError if *dst* is not usable for a new project in *manifest*."""
     Manifest.validate_destination(dst)
+    wanted = Path(os.path.normpath(dst))
     for project in manifest.projects:
-        if project.destination == dst:
+        existing = Path(os.path.normpath(project.destination))
+        if wanted.is_relative_to(existing) or existing.is_relative_to(wanted):
             raise ValueError(
-                f"Destination '{dst}' is already used by project '{project.name}'."
+                f"Destination '{dst}' overlaps with that of project '{project.name}'."
             )
 
 
