@@ -929,8 +929,20 @@ def _workspace(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "args",
-    [["--name", "lib"], ["--dst", "../outside"], ["--dst", "ext/other"]],
-    ids=["duplicate name", "dst outside of project", "dst in use"],
+    [
+        ["--name", "lib"],
+        ["--dst", "../outside"],
+        ["--dst", "ext/other"],
+        ["--name", "lib/sub"],
+        ["--dst", "ext"],
+    ],
+    ids=[
+        "duplicate name",
+        "dst outside of project",
+        "dst in use",
+        "dst in other project",
+        "dst around other project",
+    ],
 )
 def test_add_rejects_what_makes_the_manifest_unusable(workspace, args):
     """The manifest is left alone when the given fields are not usable."""
