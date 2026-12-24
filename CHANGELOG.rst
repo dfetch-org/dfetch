@@ -4,6 +4,7 @@ Release 0.15.0 (unreleased)
 * Add ``replay-patches`` command to step through patch contributions interactively (#1290)
 * Fix one failing project aborting ``update`` and ``check`` for all others (#1461)
 * Fix ``add -i`` crashing when browsing an SVN tag (#1461)
+* Fix a failed update removing the files that were already vendored (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
