@@ -27,6 +27,17 @@ def _patched(tmp_path, monkeypatch, src, changes, files=None):
     return remote, main
 
 
+def test_original_patch_is_not_overwritten(tmp_path, monkeypatch):
+    """The next update still needs the original patch."""
+    _, main = _patched(tmp_path, monkeypatch, "src", {"a.c": "2\n"})
+    before = (main / "lib.patch").read_text()
+
+    assert dfetch("format-patch")
+
+    assert (main / "lib.patch").read_text() == before
+    assert "a/src/a.c" in (main / "formatted-lib.patch").read_text()
+
+
 @pytest.mark.parametrize(
     "src, changes",
     [
