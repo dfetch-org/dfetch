@@ -12,6 +12,7 @@ Release 0.15.0 (unreleased)
 * Fix ``remove`` leaving the metadata of single-file SVN projects behind (#1461)
 * Fix overlapping destinations check when running from a parent directory (#1461)
 * Fix update crashing if ``src`` has an entry with its own name or a license (#1461)
+* Fix relative submodule urls with ``./`` or relative to an SSH shorthand url (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
