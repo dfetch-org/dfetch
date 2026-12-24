@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import dataclasses
 import os
+import unicodedata
 from collections.abc import Generator
 from pathlib import Path
 
@@ -296,7 +297,7 @@ def _non_interactive_entry(ctx: _AddContext, overrides: _Overrides) -> ProjectEn
     else:
         version = Version(branch=ctx.default_branch)
     if overrides.name:
-        ctx.manifest.validate_project_name(overrides.name)
+        _validate_given_name(overrides.name, ctx.manifest)
     existing_names = {p.name for p in ctx.manifest.projects}
     name = overrides.name or _unique_name(ctx.default_name, existing_names)
     dst = overrides.dst or ctx.manifest.guess_destination(name)
@@ -459,6 +460,17 @@ def _ask_name(default: str, manifest: Manifest) -> str:
             continue
         terminal.erase_last_line()
         return name
+
+
+def _validate_given_name(name: str, manifest: Manifest) -> None:
+    """Raise ValueError if *name* would make *manifest* invalid.
+
+    Other special characters are fine, these are quoted when writing the manifest.
+    """
+    if any(unicodedata.category(char) == "Cc" for char in name):
+        raise ValueError(f"Name {name!r} contains control characters.")
+    if name in {project.name for project in manifest.projects}:
+        raise ValueError(f"Project with name '{name}' already exists in manifest!")
 
 
 def _validate_destination(dst: str, manifest: Manifest) -> None:
