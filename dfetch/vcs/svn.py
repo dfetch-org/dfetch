@@ -154,33 +154,53 @@ def _configured_ignores() -> Sequence[str]:
         return _DEFAULT_IGNORES
     if "global-ignores" not in options:
         return _DEFAULT_IGNORES
-    return _expand_option("global-ignores", options).split()
+    try:
+        return _expand_option("global-ignores", options).split()
+    except ValueError as exc:
+        logger.debug(f"Ignoring nothing, like svn does: {exc}")
+        return []
 
 
 def _read_svn_options(section: str, paths: Sequence[pathlib.Path]) -> dict[str, str]:
     """Get the options in *section*, later *paths* take precedence.
 
     Like in svn the case of section names doesn't matter, and options that are
-    missing in *section* are taken from the section ``DEFAULT``.
+    missing in *section* are taken from the section ``DEFAULT``, unless
+    *section* has no options at all.
     """
-    options: dict[str, dict[str, str]] = {"default": {}, section: {}}
+    config = configparser.ConfigParser(
+        strict=False, interpolation=None, default_section=""
+    )
     for path in paths:
-        config = configparser.ConfigParser(
-            strict=False, interpolation=None, default_section=""
-        )
-        config.read(path, encoding="utf-8")
-        for name in config.sections():
-            options.setdefault(name.lower(), {}).update(config[name])
-    return options["default"] | options[section]
+        with contextlib.suppress(OSError):
+            config.read_string(
+                re.sub(
+                    r"^\[.+\]",
+                    lambda header: header[0].lower(),
+                    path.read_text(encoding="utf-8"),
+                    flags=re.MULTILINE,
+                ),
+                source=str(path),
+            )
+    if not config.has_section(section) or not config[section]:
+        return {}
+    defaults = dict(config["default"]) if config.has_section("default") else {}
+    return defaults | dict(config[section])
 
 
 def _expand_option(name: str, options: dict[str, str], *parents: str) -> str:
-    """Get option *name* with each ``%(other)s`` replaced by that option, if it exists."""
+    """Get option *name* with each ``%(other)s`` replaced by that option, if it exists.
+
+    Raises:
+        ValueError: If an option refers to itself, directly or through others.
+    """
 
     def expand(reference: re.Match[str]) -> str:
         other = reference[1].lower()
-        if other not in options or other in (name, *parents):
+        if other not in options:
             return reference[0]
+        if other in (name, *parents):
+            raise ValueError(f"Option {other} refers to itself")
         return _expand_option(other, options, name, *parents)
 
     return re.sub(r"%\((.+?)\)s", expand, options[name])
