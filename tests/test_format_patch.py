@@ -3,6 +3,7 @@
 # mypy: ignore-errors
 # flake8: noqa
 
+import os
 from pathlib import Path
 
 import pytest
@@ -116,3 +117,14 @@ def test_line_endings_are_not_translated(tmp_path, monkeypatch):
     for patch in (main / "lib.patch", main / "out" / "lib.patch"):
         assert b"+2\r\n" in patch.read_bytes()
         assert b"\r\r\n" not in patch.read_bytes()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Symlinks need extra rights on Windows")
+def test_format_patch_does_not_write_through_links(tmp_path, monkeypatch):
+    """The name that is chosen can be a link to a file outside of the project."""
+    _, main = _patched(tmp_path, monkeypatch, "src", {"a.c": "2\n"})
+    write_files(tmp_path, {"outside": "keep"})
+    (main / "formatted-lib.patch").symlink_to(tmp_path / "outside")
+
+    assert not dfetch("format-patch")
+    assert (tmp_path / "outside").read_text() == "keep"
