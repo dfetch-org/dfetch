@@ -367,7 +367,7 @@ def test_patch_from_missing_file():
         Patch.from_file("does-not-exist.patch")
 
 
-@pytest.mark.parametrize("content", [b"new\n", b"crlf\r\nfile\r\n"])
+@pytest.mark.parametrize("content", [b"new\n", b"crlf\r\nfile\r\n", b"\xe9t\xe9\n"])
 def test_new_file_patch_is_accepted_by_git(tmp_path, monkeypatch, content):
     """Git recreates exactly the same file from the patch."""
     target = tmp_path / "target"
