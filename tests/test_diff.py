@@ -84,3 +84,16 @@ def test_diff_does_not_write_outside_of_superproject(tmp_path, monkeypatch):
 
     assert not dfetch("diff", "../outside/lib")
     assert not (tmp_path / "outside").exists()
+
+
+def test_new_file_that_is_not_utf8_survives_update(tmp_path, monkeypatch):
+    """What *Dfetch* writes to a patch, it can apply as well."""
+    remote, main = _vendored(tmp_path, monkeypatch, {"a": "1\n"})
+    content = b"\xe9t\xe9\r\n\xe9\n"
+    write_files(main, {"lib/sub/new": content, "lib/plain": "text\n"})
+    assert dfetch("diff", "lib")
+    write_manifest(main, project("lib", remote, patch="lib.patch"))
+
+    assert dfetch("update", "--force")
+    assert (main / "lib" / "sub" / "new").read_bytes() == content
+    assert (main / "lib" / "plain").read_text() == "text\n"
