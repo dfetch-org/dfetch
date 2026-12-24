@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import lzma
 import os
 import pathlib
 import re
@@ -37,6 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Sequence
 from typing import overload
 
@@ -59,6 +61,16 @@ ARCHIVE_EXTENSIONS = (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".zip")
 # Safety limits applied during extraction to prevent decompression bombs.
 _MAX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB
 _MAX_MEMBER_COUNT = 10_000
+
+# Everything the standard library raises when an archive is damaged.
+_CORRUPT_ARCHIVE_ERRORS = (
+    EOFError,
+    OSError,
+    lzma.LZMAError,
+    tarfile.TarError,
+    zipfile.BadZipFile,
+    zlib.error,
+)
 
 
 def is_archive_url(url: str) -> bool:
@@ -308,7 +320,10 @@ class ArchiveLocalRepo:
                         *src* is specified.
         """
         with tempfile.TemporaryDirectory() as tmp_dir:
-            ArchiveLocalRepo._extract_raw(archive_path, tmp_dir)
+            try:
+                ArchiveLocalRepo._extract_raw(archive_path, tmp_dir)
+            except _CORRUPT_ARCHIVE_ERRORS as exc:
+                raise RuntimeError(f"Failed to extract archive: {exc}") from exc
 
             # Strip a single top-level directory if the archive uses one
             top_entries = os.listdir(tmp_dir)
