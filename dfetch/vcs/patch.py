@@ -321,6 +321,11 @@ class Patch:
         return self
 
 
+def write_patch(path: Path, text: str) -> None:
+    """Write a patch exactly as is, line endings are part of the patched content."""
+    path.write_bytes(text.encode("utf-8", errors="surrogateescape"))
+
+
 def _decode(data: bytes) -> str:
     """Decode patch content, keeping bytes that aren't UTF-8 as surrogate escapes."""
     return data.decode("utf-8", errors="surrogateescape")

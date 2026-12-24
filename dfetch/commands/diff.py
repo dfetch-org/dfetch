@@ -64,6 +64,7 @@ from dfetch.project import create_super_project
 from dfetch.project.metadata import Metadata
 from dfetch.project.superproject import NoVcsSuperProject, RevisionRange, SuperProject
 from dfetch.util.util import check_no_path_traversal, in_directory
+from dfetch.vcs.patch import write_patch
 
 logger = get_logger(__name__)
 
@@ -171,7 +172,7 @@ class Diff(dfetch.commands.command.Command):
                 f"Generating patch {patch_path} {msg} in {superproject.root_directory}",
             )
             patch_path.parent.mkdir(parents=True, exist_ok=True)
-            patch_path.write_text(patch, encoding="UTF-8", errors="surrogateescape")
+            write_patch(patch_path, patch)
         else:
             logger.print_info_line(project.name, f"No diffs found {msg}")
 

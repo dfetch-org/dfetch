@@ -42,6 +42,7 @@ from dfetch.project.gitsuperproject import GitSuperProject
 from dfetch.project.metadata import Metadata
 from dfetch.project.superproject import NoVcsSuperProject, RevisionRange, SuperProject
 from dfetch.util.util import check_no_path_traversal
+from dfetch.vcs.patch import write_patch
 
 logger = get_logger(__name__)
 
@@ -178,9 +179,7 @@ class UpdatePatch(dfetch.commands.command.Command):
 
         if patch_text:
             logger.print_info_line(project_name, f'Updating patch "{patch_to_update}"')
-            patch_path.write_text(
-                patch_text, encoding="UTF-8", errors="surrogateescape"
-            )
+            write_patch(patch_path, patch_text)
         else:
             logger.print_info_line(
                 project_name,

@@ -41,7 +41,7 @@ from dfetch.util.util import (
     check_no_path_traversal,
     in_directory,
 )
-from dfetch.vcs.patch import Patch, PatchAuthor, PatchInfo, PatchType
+from dfetch.vcs.patch import Patch, PatchAuthor, PatchInfo, PatchType, write_patch
 
 logger = get_logger(__name__)
 
@@ -134,10 +134,9 @@ class FormatPatch(dfetch.commands.command.Command):
                         output_patch_file = _output_path(
                             output_dir_path, patch_file, reserved
                         )
-                        output_patch_file.write_text(
+                        write_patch(
+                            output_patch_file,
                             patch.dump_header(patch_info) + patch.dump(),
-                            encoding="utf-8",
-                            errors="surrogateescape",
                         )
 
                         logger.print_info_line(
