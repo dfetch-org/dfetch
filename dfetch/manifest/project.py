@@ -505,11 +505,11 @@ class ProjectEntry:  # pylint: disable=too-many-instance-attributes
         if self._url:
             return self._url
         if self._remote_obj:
-            base = self._remote_obj.url.strip("/")
+            base = self._remote_obj.url.rstrip("/")
             if not self._repo_path:
                 return base
             separator = ":" if _is_ssh_shorthand(base) else "/"
-            return (base + separator + self._repo_path).strip("/")
+            return (base + separator + self._repo_path).rstrip("/")
         return ""
 
     @property
