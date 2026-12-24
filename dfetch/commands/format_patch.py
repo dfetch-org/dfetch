@@ -75,7 +75,8 @@ class FormatPatch(dfetch.commands.command.Command):
             help=(
                 "Directory to write formatted patches to "
                 "(default: current working directory). "
-                "The output file is named formatted-<project>.patch."
+                "The output file is named after the patch, it is prefixed with "
+                "'formatted-' if it would replace the original patch there."
             ),
         )
 
@@ -126,9 +127,7 @@ class FormatPatch(dfetch.commands.command.Command):
                             re.split(r"\*", subproject.source, 1)[0].rstrip("/")
                         )
 
-                        output_patch_file = (
-                            output_dir_path / pathlib.Path(patch_file).name
-                        )
+                        output_patch_file = _output_path(output_dir_path, patch_file)
                         output_patch_file.write_text(
                             patch.dump_header(patch_info) + patch.dump(),
                             encoding="utf-8",
@@ -145,6 +144,19 @@ class FormatPatch(dfetch.commands.command.Command):
 
         if had_errors:
             raise RuntimeError()
+
+
+def _output_path(output_dir: pathlib.Path, patch_file: str) -> pathlib.Path:
+    """Determine where to write the formatted patch.
+
+    The original patch is still needed for the next update, so it isn't
+    overwritten unless its directory was explicitly chosen as output directory.
+    """
+    source = pathlib.Path(patch_file)
+    output = output_dir / source.name
+    if output_dir == pathlib.Path.cwd() and output == source.resolve():
+        output = output_dir / f"formatted-{source.name}"
+    return output
 
 
 def _determine_target_patch_type(subproject: SubProject) -> PatchType:
