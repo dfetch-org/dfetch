@@ -984,3 +984,20 @@ def test_browse_tree_escapes_control_characters(tmp_path):
 
     assert entry.display == "\\x1b[2Jé.txt"
     assert entry.value == name
+
+
+@pytest.mark.parametrize("name", ["@scope/lib", "C#", "a&b", "a: b", "- lib", "50%"])
+def test_add_accepts_any_name_that_fits_in_a_manifest(workspace, name):
+    """Special characters are quoted, so the project can be used like any other."""
+    assert dfetch("add", workspace, "--name", name, "--dst", "ext/special")
+
+    assert dfetch("validate")
+    assert dfetch("update", name)
+
+
+def test_add_rejects_control_characters_in_name(workspace):
+    """The manifest can't contain these."""
+    before = Path("dfetch.yaml").read_text()
+
+    assert not dfetch("add", workspace, "--name", "a\x07b")
+    assert Path("dfetch.yaml").read_text() == before
