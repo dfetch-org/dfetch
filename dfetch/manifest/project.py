@@ -483,6 +483,7 @@ class ProjectEntry:  # pylint: disable=too-many-instance-attributes
         if version.tag:
             self._tag = version.tag
         else:
+            self._tag = ""
             self._branch = version.branch
             self._revision = version.revision
 
