@@ -1,0 +1,47 @@
+"""Test the format-patch command."""
+
+# mypy: ignore-errors
+# flake8: noqa
+
+import pytest
+
+from tests.workspace import (
+    dfetch,
+    git_commit,
+    git_superproject,
+    project,
+    sh,
+    write_files,
+    write_manifest,
+)
+
+
+def _patched(tmp_path, monkeypatch, src, changes, files=None):
+    """Create a superproject with a patch for *changes* and return both repos."""
+    remote = git_commit(tmp_path / "remote", files or {"src/a.c": "1\n"})
+    main = git_superproject(tmp_path / "super", project("lib", remote, src=src))
+    monkeypatch.chdir(main)
+    write_files(main / "lib", changes)
+    assert dfetch("diff", "lib")
+    write_manifest(main, project("lib", remote, src=src, patch="lib.patch"))
+    return remote, main
+
+
+@pytest.mark.parametrize(
+    "src, changes",
+    [
+        ("src", {"a.c": "2\n"}),
+        ("src", {"new.c": "new\n"}),
+        ("src", {"a.c": "2\n", "new.c": "new\n"}),
+    ],
+    ids=["modified", "new file", "modified and new"],
+)
+def test_formatted_patch_applies_upstream(tmp_path, monkeypatch, src, changes):
+    """Upstream can use the formatted patch as is."""
+    remote, main = _patched(tmp_path, monkeypatch, src, changes)
+
+    assert dfetch("format-patch", "--output-directory", "out")
+    sh("git", "apply", main / "out" / "lib.patch", cwd=remote)
+
+    for name, content in changes.items():
+        assert (remote / "src" / name).read_text() == content

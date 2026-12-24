@@ -40,7 +40,7 @@ def test_create_git_patch_for_new_file(tmp_path):
             "new file mode 100644",
             "index 0000000..8029fa5",
             "--- /dev/null",
-            f"+++ {test_file}",
+            f"+++ b/{test_file}",
             "@@ -0,0 +1,3 @@",
             "+Hello World",
             "+",
@@ -365,3 +365,20 @@ def test_patch_from_missing_file():
     """A patch in the manifest that doesn't exist is reported to the user."""
     with pytest.raises(RuntimeError, match="not found"):
         Patch.from_file("does-not-exist.patch")
+
+
+@pytest.mark.parametrize("content", [b"new\n"])
+def test_new_file_patch_is_accepted_by_git(tmp_path, monkeypatch, content):
+    """Git recreates exactly the same file from the patch."""
+    target = tmp_path / "target"
+    git_commit(target, {"existing": "1"})
+    write_files(tmp_path / "source", {"new.txt": content})
+    monkeypatch.chdir(tmp_path / "source")
+
+    new_file = Patch.for_new_files(["new.txt"], PatchType.GIT)
+    (tmp_path / "x.patch").write_text(
+        new_file.dump(), encoding="utf-8", errors="surrogateescape", newline=""
+    )
+    sh("git", "apply", "--whitespace=nowarn", tmp_path / "x.patch", cwd=target)
+
+    assert (target / "new.txt").read_bytes() == content
