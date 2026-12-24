@@ -489,3 +489,17 @@ def test_files_in_directory_named_like_a_prefix(tmp_path, name, patch_type):
     Patch.from_string(deleted).apply(root=str(tmp_path))
     assert not (tmp_path / name).exists()
     assert (tmp_path / "x").read_text() == "root\n"
+
+
+def test_rename_in_directory_named_like_a_prefix(tmp_path):
+    """The right file is renamed, there is no prefix in the names of a rename."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "x").write_text("1\n")
+    (tmp_path / "x").write_text("root\n")
+    text = "diff --git a/a/x b/b/y\nsimilarity index 100%\nrename from a/x\nrename to b/y\n"
+
+    assert Patch.from_string(text).dump() == text
+    Patch.from_string(text).apply(root=str(tmp_path))
+
+    assert (tmp_path / "b" / "y").read_text() == "1\n"
+    assert (tmp_path / "x").read_text() == "root\n"
