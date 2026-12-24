@@ -33,6 +33,7 @@ Release 0.15.0 (unreleased)
 * Fix ``add -i`` forgetting deselected files when collapsing their directory (#1461)
 * Fix ``import`` of SVN externals with multiple ``-r`` revisions (#1461)
 * Fix wrong branch name when a commit is on multiple local branches (#1461)
+* Fix newer versions not being found for zero-padded tags like ``2024.01.05`` (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
