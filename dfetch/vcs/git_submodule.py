@@ -199,6 +199,8 @@ def ensure_abs_url(root_url: str, rel_url: str) -> str:
     while rel_url.startswith(("./", "../")):
         step, _, rel_url = rel_url.partition("/")
         if step == "..":
+            # Git gives a relative path when going above the root
+            is_path = is_path and bool(base)
             # Also step over the ':' in scp-like urls, e.g. git@host:repo.git
             separator = "/" if "/" in base or is_path else ":"
             base = base.rpartition(separator)[0]
