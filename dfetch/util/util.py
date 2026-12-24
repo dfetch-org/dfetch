@@ -214,18 +214,24 @@ def _is_skipped(rel_path: PurePath, skiplist: set[str]) -> bool:
 
 
 def _files_to_hash(path: str, skiplist: list[str] | None) -> list[PurePath]:
-    """List the files below *path* relative to it, in the order of the file system."""
+    """List the files below *path* relative to it, in a reproducible order."""
     skip = {PurePath(entry).as_posix() for entry in skiplist or []}
     rel_paths = (
         PurePath(os.path.relpath(os.path.join(root, name), path))
         for root, _, files in os.walk(path)
         for name in files
     )
-    return [rel_path for rel_path in rel_paths if not _is_skipped(rel_path, skip)]
+    return sorted(
+        (rel_path for rel_path in rel_paths if not _is_skipped(rel_path, skip)),
+        key=lambda rel_path: rel_path.as_posix(),
+    )
 
 
 def hash_directory(path: str, skiplist: list[str] | None) -> str:
     """Hash a directory with all its files.
+
+    The result only depends on the names and contents of the files, not on the
+    order in which the file system happens to list them.
 
     Args:
         path: Directory (or single file) to hash.
