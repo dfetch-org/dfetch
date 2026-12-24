@@ -274,7 +274,7 @@ class GitRemote:
         Returns entries sorted with directories first (alphabetically),
         then files (alphabetically).
         """
-        cmd = ["git", "-C", local_path, "ls-tree", "FETCH_HEAD"]
+        cmd = ["git", "-C", local_path, "ls-tree", "-z", "FETCH_HEAD"]
         if path:
             cmd.append(path.rstrip("/") + "/")
         try:
@@ -282,8 +282,7 @@ class GitRemote:
             prefix = (path.rstrip("/") + "/") if path else ""
             entries = [
                 GitRemote._parse_ls_tree_entry(line, prefix)
-                for line in result.stdout.decode().splitlines()
-                if line.strip()
+                for line in _split_nul(result.stdout)
             ]
             entries.sort(key=lambda e: (not e[1], e[0]))  # dirs first, then files
             return entries
@@ -349,6 +348,14 @@ class GitRemote:
         safe_rm(temp_dir, within=Path(temp_dir).parent)
 
         return exists
+
+
+def _split_nul(output: bytes) -> list[str]:
+    """Split the output of a git command that was run with ``-z``.
+
+    Without ``-z`` git quotes and escapes paths with non-ASCII characters.
+    """
+    return [os.fsdecode(entry) for entry in output.split(b"\0") if entry]
 
 
 def _parse_eol_attributes(output: str) -> dict[str, str]:
@@ -634,20 +641,19 @@ class GitLocalRepo:
             return []
 
         with in_directory(self._path):
-            return list(
+            return _split_nul(
                 run_on_cmdline(
                     logger,
                     [
                         "git",
                         "ls-files",
+                        "-z",
                         "--ignored",
                         "--others",
                         "--exclude-standard",
                         ".",
                     ],
-                )
-                .stdout.decode()
-                .splitlines()
+                ).stdout
             )
 
     def any_changes_or_untracked(self) -> bool:
@@ -701,12 +707,10 @@ class GitLocalRepo:
     def untracked_files_patch(self, ignore: Sequence[str] | None = None) -> Patch:
         """Create a diff for untracked files."""
         with in_directory(self._path):
-            untracked_files = (
+            untracked_files = _split_nul(
                 run_on_cmdline(
-                    logger, ["git", "ls-files", "--others", "--exclude-standard"]
-                )
-                .stdout.decode()
-                .splitlines()
+                    logger, ["git", "ls-files", "-z", "--others", "--exclude-standard"]
+                ).stdout
             )
 
             if ignore:
