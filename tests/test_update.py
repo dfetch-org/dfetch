@@ -21,6 +21,7 @@ from tests.workspace import (
     list_files,
     project,
     requires_svn,
+    sh,
     svn_repo,
     write_files,
     write_manifest,
@@ -279,3 +280,20 @@ def test_failed_restore_keeps_the_backup(tmp_path, monkeypatch, remote):
         assert not dfetch("update")
 
     assert len(list(main.glob(".dfetch-*/lib/a"))) == 1
+
+
+def test_leftover_backup_does_not_interrupt_update(tmp_path, monkeypatch, remote):
+    """The new files are there, so the update can be finished."""
+    main = git_superproject(tmp_path / "super", project("lib", remote))
+    sha = sh("git", "rev-parse", "HEAD", cwd=git_commit(remote, {"a": "2"})).strip()
+    monkeypatch.chdir(main)
+
+    def locked_backup(path, *args, **kwargs):
+        if ".dfetch-" in str(path):
+            raise RuntimeError("File or directory in use")
+        safe_rm(path, *args, **kwargs)
+
+    with patch("dfetch.project.subproject.safe_rm", side_effect=locked_backup):
+        assert dfetch("update")
+
+    assert sha in (main / "lib" / ".dfetch_data.yaml").read_text()
