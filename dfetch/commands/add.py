@@ -58,7 +58,6 @@ class _AddContext:
 
     url: str
     default_name: str
-    default_dst: str
     default_branch: str
     subproject: SubProject
     remote_to_use: Remote | None
@@ -203,7 +202,6 @@ class Add(dfetch.commands.command.Command):
         ctx = _AddContext(
             url=remote_url,
             default_name=probe_entry.name,
-            default_dst=superproject.manifest.guess_destination(probe_entry.name),
             default_branch=subproject.get_default_branch(),
             subproject=subproject,
             remote_to_use=remote_to_use,
@@ -233,6 +231,8 @@ class Add(dfetch.commands.command.Command):
             logger.info(
                 "  [bold bright_yellow]> Aborting add of project[/bold bright_yellow]"
             )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -284,11 +284,16 @@ def _non_interactive_entry(ctx: _AddContext, overrides: _Overrides) -> ProjectEn
         )
     else:
         version = Version(branch=ctx.default_branch)
+    if overrides.name:
+        ctx.manifest.validate_project_name(overrides.name)
     existing_names = {p.name for p in ctx.manifest.projects}
+    name = overrides.name or _unique_name(ctx.default_name, existing_names)
+    dst = overrides.dst or ctx.manifest.guess_destination(name)
+    _validate_destination(dst or name, ctx.manifest)
     return _build_entry(
-        name=overrides.name or _unique_name(ctx.default_name, existing_names),
+        name=name,
         remote_url=ctx.url,
-        dst=overrides.dst or ctx.default_dst,
+        dst=dst,
         version=version,
         src=overrides.src or "",
         ignore=overrides.ignore or [],
@@ -380,10 +385,10 @@ def _interactive_flow(ctx: _AddContext, overrides: _Overrides) -> ProjectEntry:
     _show_url_fields(name, ctx.url, ctx.default_branch, ctx.remote_to_use)
 
     if overrides.dst is not None:
-        Manifest.validate_destination(overrides.dst)
+        _validate_destination(overrides.dst, ctx.manifest)
         dst = overrides.dst
     else:
-        dst = _ask_dst(name, ctx.default_dst)
+        dst = _ask_dst(name, ctx.manifest)
     if dst != name:
         logger.print_yaml_field("dst", dst)
 
@@ -445,15 +450,25 @@ def _ask_name(default: str, manifest: Manifest) -> str:
         return name
 
 
-def _ask_dst(name: str, default: str) -> str:
-    """Prompt for the destination path, re-asking on path-traversal attempts."""
-    suggested = default or name
+def _validate_destination(dst: str, manifest: Manifest) -> None:
+    """Raise ValueError if *dst* is not usable for a new project in *manifest*."""
+    Manifest.validate_destination(dst)
+    for project in manifest.projects:
+        if project.destination == dst:
+            raise ValueError(
+                f"Destination '{dst}' is already used by project '{project.name}'."
+            )
+
+
+def _ask_dst(name: str, manifest: Manifest) -> str:
+    """Prompt for the destination path, re-asking when it can't be used."""
+    suggested = manifest.guess_destination(name) or name
     while True:
         dst = terminal.prompt("Destination", suggested)
         if not dst:
             dst = name  # fall back to project name
         try:
-            Manifest.validate_destination(dst)
+            _validate_destination(dst, manifest)
         except ValueError as exc:
             logger.warning(str(exc))
             continue
