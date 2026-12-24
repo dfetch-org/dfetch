@@ -25,7 +25,7 @@ def _settings_environment(*settings: str) -> dict[str, str]:
 
 
 # Don't depend on the identity and the settings of whoever runs the tests
-_GIT_SETTINGS = ["commit.gpgsign=false", "tag.gpgsign=false"]
+_GIT_SETTINGS = ["commit.gpgsign=false", "tag.gpgsign=false", "core.excludesFile="]
 _ENVIRONMENT = {
     "GIT_AUTHOR_NAME": "test",
     "GIT_AUTHOR_EMAIL": "test@example.com",
