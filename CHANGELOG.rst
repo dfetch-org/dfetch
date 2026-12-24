@@ -14,6 +14,7 @@ Release 0.15.0 (unreleased)
 * Fix update crashing if ``src`` has an entry with its own name or a license (#1461)
 * Fix relative submodule urls with ``./`` or relative to an SSH shorthand url (#1461)
 * Fix a glob as ``src`` (``src: src/*.h``) not working for archives (#1461)
+* Fix damaged archives crashing instead of reporting an error (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
