@@ -122,8 +122,15 @@ def test_check_wanted_with_local(
     ],
 )
 def test_are_there_local_changes(
-    name: str, hash_in_metadata: str, current_hash: str, expectation: bool
+    tmp_path,
+    monkeypatch,
+    name: str,
+    hash_in_metadata: str,
+    current_hash: str,
+    expectation: bool,
 ):
+    (tmp_path / "proj1").mkdir()
+    monkeypatch.chdir(tmp_path)
     with patch("dfetch.project.subproject.hash_directory") as mocked_hash_directory:
         with patch(
             "dfetch.project.subproject.SubProject._on_disk_hash"

@@ -209,3 +209,17 @@ def test_failed_update_keeps_the_vendored_copy(tmp_path, monkeypatch, remote):
         "dfetch.yaml",
         "lib",
     ]
+
+
+@requires_svn
+def test_removed_single_file_is_fetched_again(tmp_path, monkeypatch):
+    """The metadata next to a single file doesn't mean the file is there."""
+    url = svn_repo(tmp_path / "remote", {"d/a.h": "1"})
+    main = tmp_path / "super"
+    write_manifest(main, project("a.h", url, src="d/a.h", dst="ext/a.h"))
+    monkeypatch.chdir(main)
+    assert dfetch("update")
+    (main / "ext" / "a.h").unlink()
+
+    assert dfetch("update")
+    assert list_files(main / "ext") == ["a.h"]
