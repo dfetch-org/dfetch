@@ -621,10 +621,15 @@ class GitLocalRepo:
                 "--binary",  # Add binary content
                 "--no-ext-diff",  # Don't allow external diff tools
                 "--no-color",
+                "--unified=3",  # Without context changes can end up elsewhere
+                "--no-textconv",  # The real content is needed to apply the patch
+                "--find-renames",  # And not copies, these can't be applied
             ]
 
             if reverse:
                 cmd.extend(["-R", "--src-prefix=b/", "--dst-prefix=a/"])
+            else:
+                cmd.extend(["--src-prefix=a/", "--dst-prefix=b/"])
 
             cmd.extend(GitLocalRepo._build_hash_args(old_hash, new_hash))
             cmd.extend(GitLocalRepo._build_ignore_args(ignore))
@@ -676,6 +681,7 @@ class GitLocalRepo:
                         "git",
                         "status",
                         "--porcelain",
+                        "--untracked-files=normal",
                         "--",
                         ".",
                     ],
@@ -787,7 +793,14 @@ class GitLocalRepo:
         with in_directory(self._path):
             result = run_on_cmdline(
                 logger,
-                ["git", "branch", "--contains", sha, "--format=%(refname)"],
+                [
+                    "git",
+                    "branch",
+                    "--no-column",
+                    "--contains",
+                    sha,
+                    "--format=%(refname)",
+                ],
             )
 
         # A detached HEAD is listed as "(HEAD detached at <sha>)"
