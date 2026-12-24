@@ -84,7 +84,8 @@ metadata file and writes a patch file named ``some-project.patch``.
 The diff captures all tracked modifications and any new untracked files in the
 vendored directory.  Files ignored by your superproject's VCS (via
 ``.gitignore`` or ``svn:ignore``) and the ``dfetch`` metadata file itself are
-always excluded.
+always excluded.  New symbolic links are left out as well, *Dfetch* tells you when
+it does, so a patch only has content from the project itself.
 
 **Controlling which revisions are compared**
 
