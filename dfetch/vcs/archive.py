@@ -102,14 +102,12 @@ def archive_url_to_purl(
         r"https://github\.com/(?P<org>[^/]+)/(?P<repo>[^/]+)/releases/download/(?P<version>[^/]+)/",
         download_url,
     ):
-        prefix, current_version, _ = coerce(
-            match["version"],
-        )
+        _, current_version, suffix = coerce(match["version"])
         return PackageURL(
             type="github",
             namespace=match["org"].lower(),
             name=match["repo"].lower(),
-            version=str(current_version) if current_version else prefix,
+            version=f"{current_version or ''}{suffix}",
         )
 
     parsed = urllib.parse.urlparse(download_url)
