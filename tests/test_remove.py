@@ -12,6 +12,7 @@ import pytest
 from dfetch.commands.remove import Remove
 from dfetch.project import NoVcsSuperProject
 from tests.manifest_mock import mock_manifest
+from tests.workspace import dfetch, project, requires_svn, svn_repo, write_manifest
 
 
 def test_remove_in_vcs_superproject_updates_manifest_in_place() -> None:
@@ -190,3 +191,25 @@ def test_remove_multiple_projects_atomically() -> None:
 
         # No backup should be created (VCS superproject)
         mocked_copyfile.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+@requires_svn
+def test_remove_single_file_also_removes_its_metadata(tmp_path, monkeypatch):
+    """The metadata of a single file is located next to it."""
+    url = svn_repo(tmp_path / "remote", {"d/a.h": "1"})
+    main = tmp_path / "super"
+    write_manifest(
+        main,
+        project("a.h", url, src="d/a.h", dst="ext/a.h"),
+        project("other", url, dst="other"),
+    )
+    monkeypatch.chdir(main)
+    assert dfetch("update")
+
+    assert dfetch("remove", "a.h")
+    assert not list((main / "ext").iterdir())
