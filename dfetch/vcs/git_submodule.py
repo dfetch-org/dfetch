@@ -69,7 +69,7 @@ def _gitlink_entries() -> list[tuple[str, str]]:
     """
     result = run_on_cmdline(logger, ["git", "ls-files", "-s", "-z"])
     entries = []
-    for entry in result.stdout.decode().split("\0"):
+    for entry in os.fsdecode(result.stdout).split("\0"):
         if not entry:
             continue
         meta, _, path = entry.partition("\t")

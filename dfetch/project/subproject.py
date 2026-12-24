@@ -515,10 +515,9 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
             return False
 
         skiplist = [self.__metadata.FILENAME] + list(files_to_ignore)
-        return on_disk_hash not in (
-            hash_directory(self.local_path, skiplist=skiplist),
-            legacy_hash_directory(self.local_path, skiplist),
-        )
+        if on_disk_hash == hash_directory(self.local_path, skiplist=skiplist):
+            return False
+        return on_disk_hash != legacy_hash_directory(self.local_path, skiplist)
 
     @abstractmethod
     def _fetch_impl(

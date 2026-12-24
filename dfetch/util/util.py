@@ -270,7 +270,7 @@ def hash_directory(path: str, skiplist: list[str] | None) -> str:
 
     if os.path.isfile(path):
         name = os.path.basename(path)
-        digest.update(hashlib.md5(name.encode(), usedforsecurity=False).digest())
+        digest.update(hashlib.md5(os.fsencode(name), usedforsecurity=False).digest())
         return hash_file(path, digest).hexdigest()
 
     for rel_path in _files_to_hash(path, skiplist):
@@ -299,7 +299,7 @@ def legacy_hash_directory(path: str, skiplist: list[str] | None) -> str:
 
                 # Hash the path and add to the digest to account for empty files/directories
                 digest.update(
-                    hashlib.md5(name.encode(), usedforsecurity=False).digest()
+                    hashlib.md5(os.fsencode(name), usedforsecurity=False).digest()
                 )
                 digest = hash_file(file_path, digest)
 
