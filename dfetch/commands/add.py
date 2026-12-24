@@ -76,6 +76,14 @@ class _Overrides:
     ignore: list[str] | None = None
 
 
+def _printable(name: str) -> str:
+    """Escape characters in *name* that could control the terminal."""
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in name
+    )
+
+
 @contextlib.contextmanager
 def browse_tree(subproject: SubProject, version: str = "") -> Generator[LsFunction]:
     """Yield an ``LsFunction`` for interactively browsing *subproject*'s remote tree.
@@ -92,7 +100,7 @@ def browse_tree(subproject: SubProject, version: str = "") -> Generator[LsFuncti
 
             def ls(path: str = "") -> list[Entry]:
                 entries = [
-                    Entry(display=name, has_children=is_dir)
+                    Entry(display=_printable(name), has_children=is_dir, value=name)
                     for name, is_dir in vcs_ls(path)
                 ]
                 if not path:
