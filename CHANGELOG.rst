@@ -27,6 +27,7 @@ Release 0.15.0 (unreleased)
 * Fix ``format-patch`` overwriting the original patch in the current directory (#1461)
 * Fix ``format-patch`` using a wrong path when ``src`` is a single file (#1461)
 * Fix ``freeze`` keeping the old tag when another version is on disk (#1461)
+* Fix wrong project url when a remote url is only a textual prefix of it (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
