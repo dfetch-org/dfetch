@@ -4,6 +4,7 @@
 # flake8: noqa
 
 import argparse
+import os
 import re
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, call, patch
@@ -14,6 +15,7 @@ from dfetch.commands.add import Add, _should_proceed_with_ignore, browse_tree
 from dfetch.manifest.manifest import Manifest
 from dfetch.manifest.project import ProjectEntry, ProjectEntryDict
 from dfetch.manifest.remote import Remote
+from dfetch.project import create_sub_project
 from dfetch.terminal.tree_browser import TreeNode
 from tests.manifest_mock import mock_manifest
 from tests.workspace import dfetch, git_commit, project, write_manifest
@@ -956,3 +958,17 @@ def test_selection_in_collapsed_directory_is_not_empty():
 
     with patch("dfetch.commands.add.Confirm.ask", return_value=False):
         assert _should_proceed_with_ignore([collapsed])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such file names")
+def test_browse_tree_escapes_control_characters(tmp_path):
+    """The content of a remote repository can't be trusted."""
+    name = "\x1b[2Jé.txt"
+    remote = git_commit(tmp_path / "remote", {name: "1"})
+    subproject = create_sub_project(ProjectEntry({"name": "x", "url": str(remote)}))
+
+    with browse_tree(subproject, "main") as ls:
+        entry = ls("")[1]
+
+    assert entry.display == "\\x1b[2Jé.txt"
+    assert entry.value == name
