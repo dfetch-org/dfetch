@@ -42,3 +42,16 @@ def test_diff_with_non_ascii_file_name(tmp_path, monkeypatch):
 
     assert dfetch("diff", "lib")
     assert "+++ b/é.txt" in (main / "lib.patch").read_text(encoding="utf-8")
+
+
+def test_diff_of_project_with_slash_in_name(tmp_path, monkeypatch):
+    """The directory of the patch is created if needed."""
+    remote = git_commit(tmp_path / "remote", {"a": "1\n"})
+    # With this destination there is no directory "org" yet
+    entry = project("org/lib", remote, dst="ext")
+    main = git_superproject(tmp_path / "super", entry)
+    monkeypatch.chdir(main)
+    write_files(main, {"ext/a": "2\n"})
+
+    assert dfetch("diff", "org/lib")
+    assert (main / "org" / "lib.patch").is_file()
