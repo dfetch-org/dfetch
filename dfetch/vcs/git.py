@@ -614,6 +614,8 @@ class GitLocalRepo:
         with in_directory(self._path):
             cmd = [
                 "git",
+                "-c",
+                "core.quotePath=false",  # Patches with quoted names can't be applied
                 "diff",
                 "--relative",
                 "--binary",  # Add binary content
