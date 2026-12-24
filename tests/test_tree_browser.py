@@ -440,3 +440,24 @@ def test_any_key_sequence_never_raises(nodes, keys, start) -> None:
         result = browser.feed_key(key)
         if result is not None:
             break  # ESC or selection — browser would exit here
+
+
+# ---------------------------------------------------------------------------
+# Collapsing keeps the selection
+# ---------------------------------------------------------------------------
+
+
+def test_deselection_survives_collapse() -> None:
+    """Deselected children are still deselected after collapsing their directory."""
+    browser = _browser(
+        [TreeNode(name="d", path="d", is_dir=True, depth=0, selected=True)],
+        config=BrowserConfig(multi=True, all_selected=True),
+        children=[Entry(display="a", has_children=False), Entry("b", False)],
+    )
+    for key in ("RIGHT", "DOWN", "SPACE", "UP", "LEFT"):
+        browser.feed_key(key)
+
+    assert deselected_paths(browser.nodes) == ["d/a"]
+
+    browser.feed_key("RIGHT")
+    assert [node.selected for node in browser.nodes[1:]] == [False, True]
