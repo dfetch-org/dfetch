@@ -411,3 +411,42 @@ def test_prefix_keeps_file_names_that_are_not_utf8(tmp_path, monkeypatch):
 
     assert f"diff --git a/src/{name} b/src/{name}\n" in patch
     assert f"+++ b/src/{name}\n" in patch
+
+
+def _patch_with_new_file(tmp_path, monkeypatch, name, content):
+    write_files(tmp_path / "source", {name: content})
+    (tmp_path / "target").mkdir()
+    monkeypatch.chdir(tmp_path / "source")
+    return Patch.for_new_files([name], PatchType.GIT)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Needs any byte in file names")
+def test_new_file_with_name_that_is_not_utf8_is_applied(tmp_path, monkeypatch):
+    """The content can be UTF-8 while the name isn't."""
+    name = os.fsdecode(b"\xff.txt")
+    new_file = _patch_with_new_file(tmp_path, monkeypatch, name, "1\n")
+
+    new_file.apply(root=str(tmp_path / "target"))
+
+    assert (tmp_path / "target" / name).read_text() == "1\n"
+
+
+def test_new_file_that_is_not_utf8_does_not_replace_another(tmp_path, monkeypatch):
+    """Upstream can add a file with the same name in a newer version."""
+    new_file = _patch_with_new_file(tmp_path, monkeypatch, "a.txt", b"\xe9\n")
+    write_files(tmp_path / "target", {"a.txt": "upstream"})
+
+    with pytest.raises(RuntimeError, match="already exists"):
+        new_file.apply(root=str(tmp_path / "target"))
+
+    assert (tmp_path / "target" / "a.txt").read_text() == "upstream"
+
+
+def test_new_file_that_is_not_utf8_can_already_be_there(tmp_path, monkeypatch):
+    """Nothing is lost if the content is the same."""
+    new_file = _patch_with_new_file(tmp_path, monkeypatch, "a.txt", b"\xe9\n")
+    write_files(tmp_path / "target", {"a.txt": b"\xe9\n"})
+
+    new_file.apply(root=str(tmp_path / "target"))
+
+    assert (tmp_path / "target" / "a.txt").read_bytes() == b"\xe9\n"
