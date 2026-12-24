@@ -10,11 +10,11 @@ from semver.version import Version
 
 BASEVERSION = re.compile(
     r"""[vV]?
-        (?P<major>0|[1-9]\d*)
+        (?P<major>\d+)
         (\.
-        (?P<minor>0|[1-9]\d*)
+        (?P<minor>\d+)
         (\.
-            (?P<patch>0|[1-9]\d*)
+            (?P<patch>\d+)
         )?
         )?
     """,
