@@ -359,6 +359,17 @@ def _is_ssh_shorthand(url: str) -> bool:
     return "@" in url and "://" not in url and ":" not in url
 
 
+def is_url_base(base: str, url: str) -> bool:
+    """Return True if *url* is *base*, or can be composed of *base* and a repo-path.
+
+    Only whole path components count: ``https://host/foo`` is not the base of
+    ``https://host/foobar/repo``.
+    """
+    base = base.rstrip("/")
+    separator = ":" if _is_ssh_shorthand(base) else "/"
+    return url.rstrip("/") == base or url.startswith(base + separator)
+
+
 @dataclass
 class Integrity:
     """Integrity verification data for an archive dependency.
@@ -465,8 +476,9 @@ class ProjectEntry:  # pylint: disable=too-many-instance-attributes
         """Set the remote."""
         self._remote_obj = remote
         self._remote = remote.name
-        if self._url.startswith(remote.url):
-            self._repo_path = self._url[len(remote.url) :].lstrip("/:")
+        if is_url_base(remote.url, self._url):
+            base_length = len(remote.url.rstrip("/"))
+            self._repo_path = self._url[base_length:].lstrip("/:")
             self._url = ""
 
     @property
