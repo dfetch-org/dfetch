@@ -3,6 +3,11 @@
 # mypy: ignore-errors
 # flake8: noqa
 
+import os
+
+import pytest
+
+from dfetch.vcs.svn import SvnRepo
 from tests.workspace import (
     dfetch,
     git_commit,
@@ -57,9 +62,7 @@ def test_diff_of_project_with_slash_in_name(tmp_path, monkeypatch):
     assert (main / "org" / "lib.patch").is_file()
 
 
-@requires_svn
-def test_diff_with_untracked_directory_in_svn(tmp_path, monkeypatch):
-    """Svn only lists the directory, the files in it are part of the patch."""
+def _vendored_in_svn(tmp_path, monkeypatch):
     url = svn_repo(tmp_path / "remote", {"a": "1\n"})
     sh("svnadmin", "create", tmp_path / "central")
     main = tmp_path / "super"
@@ -67,7 +70,13 @@ def test_diff_with_untracked_directory_in_svn(tmp_path, monkeypatch):
     write_manifest(main, project("lib", url))
     monkeypatch.chdir(main)
     assert dfetch("update")
-    svn_commit(main)
+    return svn_commit(main)
+
+
+@requires_svn
+def test_diff_with_untracked_directory_in_svn(tmp_path, monkeypatch):
+    """Svn only lists the directory, the files in it are part of the patch."""
+    main = _vendored_in_svn(tmp_path, monkeypatch)
     write_files(main, {"lib/new/file": "added\n"})
 
     assert dfetch("diff", "lib")
@@ -97,3 +106,45 @@ def test_new_file_that_is_not_utf8_survives_update(tmp_path, monkeypatch):
     assert dfetch("update", "--force")
     assert (main / "lib" / "sub" / "new").read_bytes() == content
     assert (main / "lib" / "plain").read_text() == "text\n"
+
+
+@requires_svn
+def test_diff_leaves_out_ignored_files_in_untracked_directory(tmp_path, monkeypatch):
+    """Svn would not add these files either."""
+    main = _vendored_in_svn(tmp_path, monkeypatch)
+    sh("svn", "propset", "svn:global-ignores", "*.gen", ".")
+    names = ["keep.c", "default.o", "inherited.gen", "dir.gen/file"]
+    write_files(main, {f"lib/new/{name}": f"{name}\n" for name in names})
+
+    assert dfetch("diff", "lib")
+
+    patch = (main / "lib.patch").read_text()
+    assert [name for name in names if f"+{name}" in patch] == ["keep.c"]
+
+
+@requires_svn
+@pytest.mark.skipif(os.name == "nt", reason="Symlinks need extra rights on Windows")
+def test_diff_does_not_follow_untracked_link_in_svn(tmp_path, monkeypatch):
+    """Files outside of the project don't belong in a patch you share."""
+    main = _vendored_in_svn(tmp_path, monkeypatch)
+    write_files(tmp_path / "private", {"file": "secret\n"})
+    (main / "lib" / "link").symlink_to(tmp_path / "private")
+    write_files(main, {"lib/new": "added\n"})
+
+    assert dfetch("diff", "lib")
+
+    patch = (main / "lib.patch").read_text()
+    assert "+added" in patch
+    assert "secret" not in patch
+
+
+def test_unreadable_untracked_directory_in_svn_is_reported(tmp_path, monkeypatch):
+    """An incomplete patch should not go unnoticed."""
+
+    def denied(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(os, "scandir", denied)
+
+    with pytest.raises(RuntimeError, match="Permission denied"):
+        SvnRepo._files_below(str(tmp_path))
