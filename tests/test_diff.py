@@ -55,3 +55,20 @@ def test_diff_of_project_with_slash_in_name(tmp_path, monkeypatch):
 
     assert dfetch("diff", "org/lib")
     assert (main / "org" / "lib.patch").is_file()
+
+
+@requires_svn
+def test_diff_with_untracked_directory_in_svn(tmp_path, monkeypatch):
+    """Svn only lists the directory, the files in it are part of the patch."""
+    url = svn_repo(tmp_path / "remote", {"a": "1\n"})
+    sh("svnadmin", "create", tmp_path / "central")
+    main = tmp_path / "super"
+    sh("svn", "checkout", (tmp_path / "central").as_uri(), main)
+    write_manifest(main, project("lib", url))
+    monkeypatch.chdir(main)
+    assert dfetch("update")
+    svn_commit(main)
+    write_files(main, {"lib/new/file": "added\n"})
+
+    assert dfetch("diff", "lib")
+    assert "+added" in (main / "lib.patch").read_text()
