@@ -72,3 +72,15 @@ def test_diff_with_untracked_directory_in_svn(tmp_path, monkeypatch):
 
     assert dfetch("diff", "lib")
     assert "+added" in (main / "lib.patch").read_text()
+
+
+def test_diff_does_not_write_outside_of_superproject(tmp_path, monkeypatch):
+    """The name of a project decides where the patch is written."""
+    remote = git_commit(tmp_path / "remote", {"a": "1\n"})
+    entry = project("../outside/lib", remote, dst="lib")
+    main = git_superproject(tmp_path / "super", entry)
+    monkeypatch.chdir(main)
+    write_files(main, {"lib/a": "2\n"})
+
+    assert not dfetch("diff", "../outside/lib")
+    assert not (tmp_path / "outside").exists()
