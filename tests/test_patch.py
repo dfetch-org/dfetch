@@ -4,6 +4,8 @@
 # flake8: noqa
 
 import difflib
+import os
+import sys
 import tempfile
 import textwrap
 from pathlib import Path
@@ -382,3 +384,30 @@ def test_new_file_patch_is_accepted_by_git(tmp_path, monkeypatch, content):
     sh("git", "apply", "--whitespace=nowarn", tmp_path / "x.patch", cwd=target)
 
     assert (target / "new.txt").read_bytes() == content
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no executable bit")
+def test_new_file_that_is_not_utf8_keeps_its_mode(tmp_path, monkeypatch):
+    """A script is still executable after applying the patch."""
+    write_files(tmp_path / "source", {"run.sh": b"# \xe9\n"})
+    (tmp_path / "source" / "run.sh").chmod(0o755)
+    (tmp_path / "target").mkdir()
+    monkeypatch.chdir(tmp_path / "source")
+
+    new_file = Patch.for_new_files(["run.sh"], PatchType.GIT)
+    new_file.apply(root=str(tmp_path / "target"))
+
+    assert os.access(tmp_path / "target" / "run.sh", os.X_OK)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Needs any byte in file names")
+def test_prefix_keeps_file_names_that_are_not_utf8(tmp_path, monkeypatch):
+    """Git needs the same name in all headers of a file."""
+    name = os.fsdecode(b"\xff.txt")
+    write_files(tmp_path, {name: "1\n"})
+    monkeypatch.chdir(tmp_path)
+
+    patch = Patch.for_new_files([name], PatchType.GIT).add_prefix("src").dump()
+
+    assert f"diff --git a/src/{name} b/src/{name}\n" in patch
+    assert f"+++ b/src/{name}\n" in patch
