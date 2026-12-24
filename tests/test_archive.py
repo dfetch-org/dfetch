@@ -741,3 +741,16 @@ def test_extract_truncated_archive_is_a_runtime_error(tmp_path, name):
 
     with pytest.raises(RuntimeError):
         ArchiveLocalRepo.extract(str(archive), str(tmp_path / "out"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no executable bit")
+def test_extract_zip_keeps_executable_bit(tmp_path):
+    """Scripts in a zip stay executable, just like for tar archives."""
+    archive = _zip_file(tmp_path / "a.zip")
+
+    (tmp_path / "out").mkdir()
+
+    ArchiveLocalRepo.extract(str(archive), str(tmp_path / "out"))
+
+    assert os.access(tmp_path / "out" / "run.sh", os.X_OK)
+    assert not (tmp_path / "out" / "readme.txt").stat().st_mode & 0o111
