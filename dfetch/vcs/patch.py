@@ -146,7 +146,10 @@ class Patch:
         patch: Patch | None = None
         for file in file_paths:
             if os.path.islink(file):
-                logger.warning(f"Left link {file} out of the patch")
+                logger.warning(
+                    f"Left link {file} out of the patch, "
+                    "its target could be outside of the project"
+                )
                 continue
             new_patch = Patch._for_new_file(file, patch_type)
             if not new_patch.is_empty():

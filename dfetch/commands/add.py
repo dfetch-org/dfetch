@@ -481,7 +481,9 @@ def _validate_destination(dst: str, manifest: Manifest) -> None:
         existing = Path(os.path.normpath(project.destination))
         if wanted.is_relative_to(existing) or existing.is_relative_to(wanted):
             raise ValueError(
-                f"Destination '{dst}' overlaps with that of project '{project.name}'."
+                f"Destination '{dst}' overlaps with '{project.destination}' of project "
+                f"'{project.name}'. Updating one would replace files of the other, "
+                "choose a destination that isn't inside or around it."
             )
 
 
