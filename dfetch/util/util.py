@@ -209,7 +209,7 @@ def in_directory(path: str | Path) -> Generator[str, None, None]:
     """Work temporarily in a given directory."""
     pwd = os.getcwd()
     if not os.path.isdir(path):
-        path = os.path.dirname(path)
+        path = os.path.dirname(path) or "."
     os.chdir(path)
     try:
         yield str(path)
