@@ -242,6 +242,20 @@ def _fill(root, names):
         path.write_text(f"content of {name}")
 
 
+def test_hash_directory_does_not_depend_on_listing_order(tmp_path):
+    """File systems list files in any order, the hash should not depend on it."""
+    _fill(tmp_path, ["a", "b", "c"])
+    in_order = [(str(tmp_path), [], ["a", "b", "c"])]
+    reversed_order = [(str(tmp_path), [], ["c", "b", "a"])]
+
+    with patch("dfetch.util.util.os.walk", return_value=in_order):
+        first = hash_directory(str(tmp_path), None)
+    with patch("dfetch.util.util.os.walk", return_value=reversed_order):
+        second = hash_directory(str(tmp_path), None)
+
+    assert first == second
+
+
 @pytest.mark.parametrize("ignored", ["sub/ignored.o", "sub/build"])
 def test_hash_directory_skips_nested_entries(tmp_path, ignored):
     """Ignored files and directories are given relative to the hashed directory."""
