@@ -110,6 +110,14 @@ def test_remote_only_matches_complete_path_components(remote_url, url):
     assert entry.remote_url == url
 
 
+def test_remote_with_absolute_local_path():
+    """The leading slash of a local path is kept."""
+    entry = ProjectEntry({"name": "SomeProject", "repo-path": "repo"})
+    entry.set_remote(Remote({"name": "origin", "url-base": "/srv/git/"}))
+
+    assert entry.remote_url == "/srv/git/repo"
+
+
 def test_setting_version_replaces_tag():
     """A tag takes precedence, so it can't stay when setting another version."""
     entry = ProjectEntry({"name": "SomeProject", "url": "u", "tag": "v1"})
