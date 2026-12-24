@@ -176,7 +176,7 @@ class Patch:
 
     def apply(self, root: str = ".", fuzz: bool = True) -> PatchResult:
         """Apply this patch to a filesystem root."""
-        # patch_ng can only create files with UTF-8 content
+        # patch_ng can only create files with an UTF-8 name and content
         non_utf8_files = [item for item in self._patchset.items if _is_non_utf8(item)]
         self._patchset.items = [
             item for item in self._patchset.items if item not in non_utf8_files
@@ -348,11 +348,11 @@ def _decode(data: bytes) -> str:
 
 
 def _is_non_utf8(item: patch_ng.Patch) -> bool:
-    """Check if *item* adds a file with content that is not valid UTF-8."""
+    """Check if *item* adds a file with a name or content that is not valid UTF-8."""
     if item.source != b"/dev/null":
         return False
     try:
-        b"".join(item.hunks[0].text).decode("utf-8")
+        b"".join([item.target or b"", *item.hunks[0].text]).decode("utf-8")
     except UnicodeDecodeError:
         return True
     return False
@@ -362,8 +362,11 @@ def _create_file(item: patch_ng.Patch, root: str) -> None:
     """Create the file that is added by *item*, with exactly the bytes in the patch."""
     path = Path(root, os.fsdecode(item.target or b""))
     check_no_path_traversal(path, root)
+    content = b"".join(line[1:] for line in item.hunks[0].text)
+    if path.exists() and (path.is_dir() or path.read_bytes() != content):
+        raise RuntimeError(f'Patch adds "{path}", but that already exists')
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"".join(line[1:] for line in item.hunks[0].text))
+    path.write_bytes(content)
     if item.filemode is not None and stat.S_ISREG(item.filemode):
         path.chmod(stat.S_IMODE(item.filemode) & 0o777)
 
