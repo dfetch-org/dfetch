@@ -12,6 +12,7 @@ from tests.workspace import (
     dfetch,
     git_commit,
     git_superproject,
+    list_files,
     project,
     requires_svn,
     sh,
@@ -184,3 +185,25 @@ def test_diff_does_not_follow_links_in_git(tmp_path, monkeypatch, private):
     assert dfetch("diff", "lib")
     assert "+added" in (main / "lib.patch").read_text()
     assert "secret" not in (main / "lib.patch").read_text()
+
+
+@pytest.mark.parametrize("name", ["é.txt", "b c.txt"])
+@pytest.mark.parametrize("committed", [True, False])
+def test_diff_of_special_file_names_can_be_applied(
+    tmp_path, monkeypatch, name, committed
+):
+    """Changed and new files are restored by the patch, whatever their name is."""
+    remote = git_commit(tmp_path / "remote", {name: "1\n"})
+    entry = project("lib", remote, patch="lib.patch")
+    main = git_superproject(tmp_path / "super", entry)
+    monkeypatch.chdir(main)
+    changed = {f"lib/{name}": "2\n", f"lib/new {name}": "3\n"}
+    write_files(main, changed)
+    if committed:
+        git_commit(main)
+
+    assert dfetch("diff", "lib")
+    assert dfetch("update", "--force")
+
+    assert {file: (main / file).read_text() for file in changed} == changed
+    assert list_files(main / "lib") == sorted([name, f"new {name}"])
