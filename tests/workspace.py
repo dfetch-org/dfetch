@@ -48,7 +48,7 @@ def git_commit(path: Path, files: dict[str, str | bytes] | None = None) -> Path:
     write_files(path, files or {})
     sh("git", "add", "-A", cwd=path)
     # Don't depend on the signing key of whoever runs the tests
-    sh("git", "-c", "commit.gpgsign=false", "commit", "-m", "Commit", cwd=path)
+    sh("git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Commit", cwd=path)
     return path
 
 
