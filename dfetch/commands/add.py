@@ -279,15 +279,8 @@ def _non_interactive_entry(ctx: _AddContext, overrides: _Overrides) -> ProjectEn
     if overrides.version:
         branches = ctx.subproject.list_of_branches()
         tags = ctx.subproject.list_of_tags()
-        choices: list[Version] = [
-            *[
-                Version(branch=b)
-                for b in prioritise_default(branches, ctx.default_branch)
-            ],
-            *[Version(tag=t) for t in sort_tags_newest_first(tags)],
-        ]
-        version = _resolve_raw_version(overrides.version, choices) or Version(
-            branch=ctx.default_branch
+        version = _version_from_override(
+            overrides.version, ctx.default_branch, branches, tags
         )
     else:
         version = Version(branch=ctx.default_branch)
@@ -397,15 +390,8 @@ def _interactive_flow(ctx: _AddContext, overrides: _Overrides) -> ProjectEntry:
     branches = ctx.subproject.list_of_branches()
     tags = ctx.subproject.list_of_tags()
     if overrides.version is not None:
-        choices: list[Version] = [
-            *[
-                Version(branch=b)
-                for b in prioritise_default(branches, ctx.default_branch)
-            ],
-            *[Version(tag=t) for t in sort_tags_newest_first(tags)],
-        ]
-        version = _resolve_raw_version(overrides.version, choices) or Version(
-            branch=ctx.default_branch
+        version = _version_from_override(
+            overrides.version, ctx.default_branch, branches, tags
         )
     else:
         version = _ask_version(ctx.default_branch, branches, tags)
@@ -475,6 +461,24 @@ def _ask_dst(name: str, default: str) -> str:
         return dst
 
 
+def _version_choices(
+    default_branch: str, branches: list[str], tags: list[str]
+) -> list[Version]:
+    """List all versions to choose from: default branch first, then branches and tags."""
+    return [
+        *[Version(branch=b) for b in prioritise_default(branches, default_branch)],
+        *[Version(tag=t) for t in sort_tags_newest_first(tags)],
+    ]
+
+
+def _version_from_override(
+    raw: str, default_branch: str, branches: list[str], tags: list[str]
+) -> Version:
+    """Determine the version that was explicitly given on the command line."""
+    choices = _version_choices(default_branch, branches, tags)
+    return _resolve_raw_version(raw, choices) or Version(branch=default_branch)
+
+
 def _ask_version(
     default_branch: str,
     branches: list[str],
@@ -485,10 +489,7 @@ def _ask_version(
     In a TTY shows a hierarchical tree browser (names split on '/').
     Outside a TTY (CI, pipe, tests) falls back to a numbered text menu.
     """
-    choices: list[Version] = [
-        *[Version(branch=b) for b in prioritise_default(branches, default_branch)],
-        *[Version(tag=t) for t in sort_tags_newest_first(tags)],
-    ]
+    choices = _version_choices(default_branch, branches, tags)
 
     if terminal.is_tty() and choices:
         return _ask_version_tree(default_branch, choices)
