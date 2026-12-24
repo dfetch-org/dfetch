@@ -30,6 +30,7 @@ Release 0.15.0 (unreleased)
 * Fix wrong project url when a remote url is only a textual prefix of it (#1461)
 * Fix absolute local paths as ``url-base`` losing their leading slash (#1461)
 * Fix ``add`` accepting names and destinations that make the manifest invalid (#1461)
+* Fix ``add -i`` forgetting deselected files when collapsing their directory (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
