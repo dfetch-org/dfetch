@@ -12,6 +12,7 @@ from tests.workspace import (
     dfetch,
     git_commit,
     git_superproject,
+    list_files,
     project,
     sh,
     write_files,
@@ -128,3 +129,29 @@ def test_format_patch_does_not_write_through_links(tmp_path, monkeypatch):
 
     assert not dfetch("format-patch")
     assert (tmp_path / "outside").read_text() == "keep"
+
+
+@pytest.mark.parametrize("names", [("a.c", "z.c"), ("old name", "new name")])
+@pytest.mark.parametrize("edited", [True, False])
+@pytest.mark.parametrize("src", ["src", ""])
+def test_renamed_file(tmp_path, monkeypatch, names, edited, src):
+    """A rename is restored by an update and is accepted upstream."""
+    content = "".join(f"{line}\n" for line in range(20))
+    old, new = names
+    remote = git_commit(tmp_path / "remote", {f"src/{old}": content, "src/b": "1\n"})
+    entry = project("lib", remote, patch="lib.patch", **({"src": src} if src else {}))
+    main = git_superproject(tmp_path / "super", entry)
+    monkeypatch.chdir(main)
+    lib = main / "lib" / ("" if src else "src")
+    (lib / old).rename(lib / new)
+    expected = content.replace("5\n", "five\n") if edited else content
+    git_commit(main, {(lib / new).relative_to(main).as_posix(): expected, "x": "1"})
+
+    assert dfetch("diff", "lib")
+    assert dfetch("update", "--force")
+    assert dfetch("format-patch", "lib", "-o", "out")
+    sh("git", "apply", main / "out" / "lib.patch", cwd=remote)
+
+    for directory in (lib, remote / "src"):
+        assert sorted(list_files(directory)) == sorted(["b", new])
+        assert (directory / new).read_text() == expected

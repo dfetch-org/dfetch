@@ -450,3 +450,21 @@ def test_new_file_that_is_not_utf8_can_already_be_there(tmp_path, monkeypatch):
     new_file.apply(root=str(tmp_path / "target"))
 
     assert (tmp_path / "target" / "a.txt").read_bytes() == b"\xe9\n"
+
+
+@pytest.mark.parametrize(
+    "hunk", ["", "--- a/o n\n+++ b/n n\n@@ -1,1 +1,1 @@\n-1\n+2\n"]
+)
+def test_rename_can_be_reversed(tmp_path, hunk):
+    """The file gets its old name and content back."""
+    rename = "similarity index 90%\nrename from o n\nrename to n n\n"
+    text = f"diff --git a/o n b/n n\n{rename}{hunk}"
+    (tmp_path / "o n").write_text("1\n")
+
+    Patch.from_string(text).apply(root=str(tmp_path))
+    assert (tmp_path / "n n").read_text() == ("2\n" if hunk else "1\n")
+    assert Patch.from_string(text).dump() == text
+
+    Patch.from_string(text).reverse().apply(root=str(tmp_path))
+    assert (tmp_path / "o n").read_text() == "1\n"
+    assert not (tmp_path / "n n").exists()
