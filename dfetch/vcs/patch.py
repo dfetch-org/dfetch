@@ -6,6 +6,7 @@ import copy
 import datetime
 import difflib
 import hashlib
+import itertools
 import os
 import re
 import stat
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 from email.utils import format_datetime
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 import patch_ng
 
@@ -178,13 +180,7 @@ class Patch:
 
     def apply(self, root: str = ".", fuzz: bool = True) -> PatchResult:
         """Apply this patch to a filesystem root."""
-        # patch_ng can only create files with an UTF-8 name and content
-        non_utf8_files = [item for item in self._patchset.items if _is_non_utf8(item)]
-        self._patchset.items = [
-            item for item in self._patchset.items if item not in non_utf8_files
-        ]
-        for item in non_utf8_files:
-            _create_file(item, root)
+        self._create_non_utf8_files(root)
         for item in self._patchset.items:
             _keep_directory(item)
 
@@ -194,6 +190,13 @@ class Patch:
             )
 
         return self._result
+
+    def _create_non_utf8_files(self, root: str) -> None:
+        """Create the files that patch_ng can't, it needs an UTF-8 name and content."""
+        items = self._patchset.items
+        self._patchset.items = [item for item in items if not _is_non_utf8(item)]
+        for item in filter(_is_non_utf8, items):
+            _create_file(item, root)
 
     def dump(self) -> str:
         """Serialize patch back to unified diff text."""
@@ -206,19 +209,7 @@ class Patch:
             for headline in p.header:
                 patch_lines.append(_decode(headline.rstrip(b"\r\n")))
 
-            source, target = _decode(p.source), _decode(p.target)
-            if _is_rename(p):
-                patch_lines += [f"rename from {source}", f"rename to {target}"]
-                continue
-
-            if p.type == patch_ng.GIT:
-                if source != "/dev/null":
-                    source = "a/" + source
-                if target != "/dev/null":
-                    target = "b/" + target
-
-            patch_lines.append(f"--- {source}")
-            patch_lines.append(f"+++ {target}")
+            patch_lines += _file_names(p)
             for h in p.hunks:
                 patch_lines.append(
                     f"@@ -{h.startsrc},{h.linessrc} +{h.starttgt},{h.linestgt} @@"
@@ -337,7 +328,7 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="surrogateescape")
 
 
-def _keep_directory(item: patch_ng.Patch) -> None:
+def _keep_directory(item: Any) -> None:
     """Add the prefixes that patch_ng strips from added, deleted and renamed files.
 
     They are already gone, without them files in a directory ``a`` or ``b`` would
@@ -345,12 +336,12 @@ def _keep_directory(item: patch_ng.Patch) -> None:
     """
     if b"/dev/null" in (item.source, item.target) or _is_rename(item):
         if item.source != b"/dev/null":
-            item.source = b"a/" + item.source
+            item.source = b"a/%b" % item.source
         if item.target != b"/dev/null":
-            item.target = b"b/" + item.target
+            item.target = b"b/%b" % item.target
 
 
-def _is_rename(item: patch_ng.Patch) -> bool:
+def _is_rename(item: Any) -> bool:
     """Check if *item* only renames a file, any changes in it are in the next item."""
     return (
         item.type == patch_ng.GIT
@@ -360,6 +351,17 @@ def _is_rename(item: patch_ng.Patch) -> bool:
     )
 
 
+def _file_names(item: Any) -> list[str]:
+    """Create the lines with the old and new name of the file in *item*."""
+    source, target = _decode(item.source), _decode(item.target)
+    if _is_rename(item):
+        return [f"rename from {source}", f"rename to {target}"]
+    if item.type == patch_ng.GIT:
+        source = source if source == "/dev/null" else f"a/{source}"
+        target = target if target == "/dev/null" else f"b/{target}"
+    return [f"--- {source}", f"+++ {target}"]
+
+
 def _join_renames(patchset: patch_ng.PatchSet) -> None:
     """Fix what patch_ng makes of renamed files.
 
@@ -367,17 +369,31 @@ def _join_renames(patchset: patch_ng.PatchSet) -> None:
     also changed, it doesn't see that those changes are in the git format as well.
     """
     for item, changes in zip(patchset.items, [*patchset.items[1:], None]):
-        if not _is_rename(item):
-            continue
-        item.mode = "rename"
-        if changes and (
-            re.sub(b"^[ab]/", b"", changes.source or b"") == item.source
-            and re.sub(b"^[ab]/", b"", changes.target or b"") == item.target
-        ):
-            changes.source, changes.target = item.source, item.target
-            changes.type = patch_ng.GIT
+        if _is_rename(item):
+            item.mode = "rename"
+            _restore_rename_paths(item)
+            if changes and _has_same_paths(changes, item):
+                changes.source, changes.target = item.source, item.target
+                changes.type = patch_ng.GIT
     if all(item.type == patch_ng.GIT for item in patchset.items):
         patchset.type = patch_ng.GIT
+
+
+def _restore_rename_paths(item: Any) -> None:
+    """Undo that patch_ng strips a prefix, the names of a rename don't have one."""
+    for source, target in itertools.product(
+        (item.source, b"a/%b" % item.source), (item.target, b"b/%b" % item.target)
+    ):
+        if _git_header(source, target)[0] in item.header:
+            item.source, item.target = source, target
+
+
+def _has_same_paths(changes: Any, rename: Any) -> bool:
+    """Check if *changes*, of which the names can have a prefix, belong to *rename*."""
+    source, target = (
+        re.sub(b"^[ab]/", b"", name) for name in (changes.source, changes.target)
+    )
+    return (source, target) == (rename.source, rename.target)
 
 
 def _is_non_utf8(item: patch_ng.Patch) -> bool:
@@ -396,12 +412,13 @@ def _create_file(item: patch_ng.Patch, root: str) -> None:
     path = Path(root, os.fsdecode(item.target or b""))
     check_no_path_traversal(path, root)
     content = b"".join(line[1:] for line in item.hunks[0].text)
-    if path.exists() and (path.is_dir() or path.read_bytes() != content):
+    if path.exists() and not (path.is_file() and path.read_bytes() == content):
         raise RuntimeError(f'Patch adds "{path}", but that already exists')
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
-    if item.filemode is not None and stat.S_ISREG(item.filemode):
-        path.chmod(stat.S_IMODE(item.filemode) & 0o777)
+    mode = item.filemode or 0
+    if stat.S_ISREG(mode):
+        path.chmod(stat.S_IMODE(mode) & 0o777)
 
 
 def _git_header(source: bytes, target: bytes) -> list[bytes]:
@@ -429,6 +446,27 @@ def _git_blob_sha1(path: Path) -> str:
     return hashlib.sha1(store, usedforsecurity=False).hexdigest()
 
 
+def _reverse_lines(lines: Sequence[bytes]) -> list[bytes]:
+    """Swap the additions and deletions in the lines of a hunk."""
+    reversed_lines: list[bytes] = []
+    additions: list[bytes] = []
+    deletions: list[bytes] = []
+
+    for line in lines:
+        line = line.removesuffix(b"\n")
+        if line.startswith(b"+"):
+            additions.append(b"-" + line[1:])
+        elif line.startswith(b"-"):
+            deletions.append(b"+" + line[1:])
+        else:
+            # flush accumulated lines before normal line
+            reversed_lines += additions + deletions + [line]
+            additions.clear()
+            deletions.clear()
+
+    return reversed_lines + additions + deletions
+
+
 def _reverse_patch(patch_text: str) -> str:
     """Reverse the given patch."""
     patch = patch_ng.fromstring(patch_text.encode("utf-8", errors="surrogateescape"))
@@ -438,6 +476,7 @@ def _reverse_patch(patch_text: str) -> str:
     if not patch:
         return ""
 
+    _join_renames(patch)
     for file in patch.items:
         reverse_patch_lines.extend(line.rstrip(b"\r\n") for line in file.header)
         if _is_rename(file):
@@ -447,34 +486,11 @@ def _reverse_patch(patch_text: str) -> str:
         reverse_patch_lines.append(b"--- " + file.target)
         reverse_patch_lines.append(b"+++ " + file.source)
         for hunk in file.hunks:
-            # swap additions and deletions in the hunk
-            hunk_lines: list[bytes] = []
-            additions: list[bytes] = []
-            deletions: list[bytes] = []
-
-            for line in hunk.text:
-                line = line.removesuffix(b"\n")
-                if line.startswith(b"+"):
-                    additions.append(b"-" + line[1:])
-                elif line.startswith(b"-"):
-                    deletions.append(b"+" + line[1:])
-                else:
-                    # flush accumulated lines before normal line
-                    hunk_lines.extend(additions)
-                    hunk_lines.extend(deletions)
-                    deletions.clear()
-                    additions.clear()
-                    hunk_lines.append(line)
-
-            # flush leftovers at end
-            hunk_lines.extend(additions)
-            hunk_lines.extend(deletions)
-
             # Rebuild hunk header
             reverse_patch_lines.append(
                 f"@@ -{hunk.starttgt},{hunk.linestgt} +{hunk.startsrc},{hunk.linessrc} @@".encode()
             )
-            reverse_patch_lines.extend(hunk_lines)
+            reverse_patch_lines.extend(_reverse_lines(hunk.text))
         reverse_patch_lines.append(b"")  # blank line between files
 
     return _decode(b"\n".join(reverse_patch_lines))

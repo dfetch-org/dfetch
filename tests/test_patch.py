@@ -503,3 +503,6 @@ def test_rename_in_directory_named_like_a_prefix(tmp_path):
 
     assert (tmp_path / "b" / "y").read_text() == "1\n"
     assert (tmp_path / "x").read_text() == "root\n"
+
+    Patch.from_string(text).reverse().apply(root=str(tmp_path))
+    assert (tmp_path / "a" / "x").read_text() == "1\n"
