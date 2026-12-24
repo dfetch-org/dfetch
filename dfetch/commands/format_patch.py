@@ -134,6 +134,9 @@ class FormatPatch(dfetch.commands.command.Command):
                         output_patch_file = _output_path(
                             output_dir_path, patch_file, reserved
                         )
+                        check_no_path_traversal(
+                            output_patch_file, superproject.root_directory
+                        )
                         write_patch(
                             output_patch_file,
                             patch.dump_header(patch_info) + patch.dump(),
