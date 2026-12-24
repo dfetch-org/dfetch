@@ -95,6 +95,21 @@ def test_remote_url_ssh_base_with_path_prefix_uses_slash_separator():
     assert entry.remote_url == "git@host:org/repo.git"
 
 
+@pytest.mark.parametrize(
+    "remote_url, url",
+    [
+        ("https://host/foo", "https://host/foobar/repo"),
+        ("ssh://git@host", "ssh://git@host:2222/repo"),
+    ],
+)
+def test_remote_only_matches_complete_path_components(remote_url, url):
+    """A remote that merely starts with the same characters is not the remote."""
+    entry = ProjectEntry({"name": "SomeProject", "url": url})
+    entry.set_remote(Remote({"name": "origin", "url-base": remote_url}))
+
+    assert entry.remote_url == url
+
+
 def test_setting_version_replaces_tag():
     """A tag takes precedence, so it can't stay when setting another version."""
     entry = ProjectEntry({"name": "SomeProject", "url": "u", "tag": "v1"})

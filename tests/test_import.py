@@ -10,8 +10,10 @@ import pytest
 import yaml
 
 from dfetch.commands.import_ import Import, _determine_best_remotes
+from dfetch.manifest.manifest import Manifest
 from dfetch.vcs.git_submodule import Submodule
 from dfetch.vcs.svn import External
+from tests.workspace import dfetch, git_commit
 
 DEFAULT_ARGS = argparse.Namespace(non_recursive=False)
 
@@ -171,3 +173,35 @@ def test_svn_import(name, externals):
 
                         # Manifest should have been dumped
                         mocked_manifest.from_yaml.return_value.dump.assert_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+def test_import_remotes_with_common_prefix(tmp_path, monkeypatch):
+    """``group/foo`` is not mistaken for the remote of ``group/foo2/two``."""
+    urls = [
+        f"https://host/group/{name}" for name in ("foo/one", "foo/three", "foo2/two")
+    ]
+    git_commit(tmp_path, {"a": "1"})
+    monkeypatch.chdir(tmp_path)
+    submodules = [
+        Submodule(
+            name=url,
+            toplevel="",
+            path=f"ext/{index}",
+            sha="1234",
+            url=url,
+            branch="main",
+            tag="",
+        )
+        for index, url in enumerate(urls)
+    ]
+
+    with patch("dfetch.vcs.git.GitLocalRepo.submodules", return_value=submodules):
+        assert dfetch("import")
+
+    manifest = Manifest.from_file("dfetch.yaml")
+    assert sorted(entry.remote_url for entry in manifest.projects) == sorted(urls)
