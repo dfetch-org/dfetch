@@ -17,6 +17,7 @@ Release 0.15.0 (unreleased)
 * Fix damaged archives crashing instead of reporting an error (#1461)
 * Fix scripts in zip archives losing their executable bit (#1461)
 * Fix GitHub release purls dropping tags like ``nightly`` and ``-rc1`` suffixes (#1461)
+* Fix a missing patch file crashing instead of reporting an error (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
