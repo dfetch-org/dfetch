@@ -12,6 +12,7 @@ import pytest
 
 from dfetch.commands.update import Update
 from dfetch.manifest.project import ProjectEntry
+from dfetch.util.util import safe_rm
 from tests.manifest_mock import mock_manifest
 from tests.workspace import (
     dfetch,
@@ -249,3 +250,32 @@ def test_removed_single_file_is_fetched_again(tmp_path, monkeypatch):
 
     assert dfetch("update")
     assert list_files(main / "ext") == ["a.h"]
+
+
+def test_failed_update_with_trailing_slash_in_destination(
+    tmp_path, monkeypatch, remote
+):
+    """The files are restored where they were, however the destination is written."""
+    main = git_superproject(tmp_path / "super", project("lib", remote, dst="lib/"))
+    write_manifest(main, project("lib", remote, dst="lib/", branch="nope"))
+    monkeypatch.chdir(main)
+
+    assert not dfetch("update")
+    assert list_files(main / "lib") == ["a"]
+
+
+def test_failed_restore_keeps_the_backup(tmp_path, monkeypatch, remote):
+    """The only copy of the files is never removed."""
+    main = git_superproject(tmp_path / "super", project("lib", remote))
+    write_manifest(main, project("lib", remote, branch="nope"))
+    monkeypatch.chdir(main)
+
+    def locked_destination(path, *args, **kwargs):
+        if str(path) == "lib":
+            raise RuntimeError("File or directory in use")
+        safe_rm(path, *args, **kwargs)
+
+    with patch("dfetch.project.subproject.safe_rm", side_effect=locked_destination):
+        assert not dfetch("update")
+
+    assert len(list(main.glob(".dfetch-*/lib/a"))) == 1
