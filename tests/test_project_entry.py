@@ -7,6 +7,7 @@ import pytest
 
 from dfetch.manifest.project import ProjectEntry
 from dfetch.manifest.remote import Remote
+from dfetch.manifest.version import Version
 
 
 def test_projectentry_name():
@@ -92,3 +93,11 @@ def test_remote_url_ssh_base_with_path_prefix_uses_slash_separator():
     entry = ProjectEntry({"name": "myrepo", "repo-path": "repo.git"})
     entry.set_remote(Remote({"name": "corp", "url-base": "git@host:org"}))
     assert entry.remote_url == "git@host:org/repo.git"
+
+
+def test_setting_version_replaces_tag():
+    """A tag takes precedence, so it can't stay when setting another version."""
+    entry = ProjectEntry({"name": "SomeProject", "url": "u", "tag": "v1"})
+    entry.version = Version(branch="main", revision="123")
+
+    assert entry.version == Version(branch="main", revision="123")
