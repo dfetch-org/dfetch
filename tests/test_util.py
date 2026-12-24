@@ -275,6 +275,16 @@ def test_hash_directory_only_skips_the_given_path(tmp_path):
     assert hash_directory(str(tmp_path), ["a"]) != before
 
 
+def test_hash_directory_detects_change_in_single_file(tmp_path):
+    """A project can consist of a single file."""
+    file = tmp_path / "a.h"
+    file.write_text("before")
+    before = hash_directory(str(file), None)
+    file.write_text("after")
+
+    assert hash_directory(str(file), None) != before
+
+
 def test_legacy_hash_directory_matches_older_releases(tmp_path):
     """Metadata written by Dfetch 0.14 has hashes that should still be recognised."""
     # Older releases skipped every file with the given name, not only the one in the root
