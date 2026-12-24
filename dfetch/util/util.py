@@ -51,6 +51,32 @@ def _copy_license_files_from(src_root: str, dest_dir: str) -> None:
             shutil.copy2(full_path, os.path.join(dest_dir, entry_name))
 
 
+def _copy_glob_matches(src_root: str, dest_dir: str, pattern: str) -> None:
+    """Copy whatever *pattern* matches inside *src_root* flat into *dest_dir*.
+
+    A matched directory contributes its contents, matched files are copied as
+    is. When matches are spread over several directories only the first one is
+    used, just like for git projects.
+
+    Raises:
+        RuntimeError: When nothing matches *pattern*.
+    """
+    matches = sorted(glob.glob(os.path.join(glob.escape(src_root), pattern)))
+    if not matches:
+        raise RuntimeError(f"src {pattern!r} was not found in the extracted archive")
+
+    chosen = unique_parent_dirs(matches)[0]
+    if chosen in matches:
+        check_no_path_traversal(chosen, src_root)
+        copy_directory_contents(chosen, dest_dir)
+        return
+    for match in matches:
+        if os.path.dirname(match) == chosen:
+            _copy_entry(
+                match, os.path.join(dest_dir, os.path.basename(match)), src_root
+            )
+
+
 def copy_src_subset(
     src_root: str, dest_dir: str, src: str, keep_licenses: bool
 ) -> None:
@@ -58,6 +84,7 @@ def copy_src_subset(
 
     When *src* is a directory, its contents are copied flat into *dest_dir*.
     When *src* is a single file, that file is copied into *dest_dir*.
+    When *src* is a glob pattern, see :func:`_copy_glob_matches`.
     If *keep_licenses* is ``True``, any license files found directly in
     *src_root* are also copied regardless of the *src* filter.
 
@@ -67,7 +94,9 @@ def copy_src_subset(
     src_path = os.path.join(src_root, src)
     check_no_path_traversal(src_path, src_root)
     resolved_src_path = os.path.realpath(src_path)
-    if os.path.isdir(resolved_src_path):
+    if "*" in src and not os.path.lexists(src_path):
+        _copy_glob_matches(src_root, dest_dir, src)
+    elif os.path.isdir(resolved_src_path):
         copy_directory_contents(resolved_src_path, dest_dir)
     elif os.path.isfile(resolved_src_path):
         shutil.copy2(
