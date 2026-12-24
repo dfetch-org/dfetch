@@ -95,7 +95,7 @@ class FormatPatch(dfetch.commands.command.Command):
         with in_directory(superproject.root_directory):
             # The original patches are still needed for the next update, only replace
             # them if their directory was explicitly chosen as output directory.
-            reserved: set[pathlib.Path] = set()
+            reserved: set[pathlib.Path] | None = None
             if args.output_directory is None:
                 reserved = _all_patches(superproject.manifest)
 
@@ -161,12 +161,18 @@ def _all_patches(manifest: Manifest) -> set[pathlib.Path]:
 
 
 def _output_path(
-    output_dir: pathlib.Path, patch_file: str, reserved: set[pathlib.Path]
+    output_dir: pathlib.Path, patch_file: str, reserved: set[pathlib.Path] | None
 ) -> pathlib.Path:
-    """Determine where to write the formatted patch without replacing a *reserved* file."""
+    """Determine where to write the formatted patch.
+
+    If there are *reserved* paths, none of these is chosen and the chosen one is added.
+    """
     output = output_dir / pathlib.Path(patch_file).name
+    if reserved is None:
+        return output
     while output.resolve() in reserved:
         output = output.with_name(f"formatted-{output.name}")
+    reserved.add(output.resolve())
     return output
 
 
