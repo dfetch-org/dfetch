@@ -261,7 +261,7 @@ class Patch:
 
             for idx, line in enumerate(file.header):
 
-                git_match = diff_git.match(line.decode("utf-8", errors="replace"))
+                git_match = diff_git.match(_decode(line))
                 if git_match:
                     file.header[idx] = (
                         b"diff --git "
@@ -270,14 +270,14 @@ class Patch:
                             if git_match.group("a")
                             else b""
                         )
-                        + _rewrite_path(prefix, git_match.group("old").encode())
+                        + _rewrite_path(prefix, _encode(git_match.group("old")))
                         + b" "
                         + (
                             git_match.group("b").encode()
                             if git_match.group("b")
                             else b""
                         )
-                        + _rewrite_path(prefix, git_match.group("new").encode())
+                        + _rewrite_path(prefix, _encode(git_match.group("new")))
                     )
                     break
 
@@ -334,6 +334,11 @@ def write_patch(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8", errors="surrogateescape"))
 
 
+def _encode(text: str) -> bytes:
+    """Opposite of :func:`_decode`."""
+    return text.encode("utf-8", errors="surrogateescape")
+
+
 def _decode(data: bytes) -> str:
     """Decode patch content, keeping bytes that aren't UTF-8 as surrogate escapes."""
     return data.decode("utf-8", errors="surrogateescape")
@@ -356,6 +361,8 @@ def _create_file(item: patch_ng.Patch, root: str) -> None:
     check_no_path_traversal(path, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"".join(line[1:] for line in item.hunks[0].text))
+    if item.filemode is not None and stat.S_ISREG(item.filemode):
+        path.chmod(stat.S_IMODE(item.filemode) & 0o777)
 
 
 def _git_header(source: bytes, target: bytes) -> list[bytes]:
