@@ -97,6 +97,7 @@ def test_other_patches_are_not_overwritten(tmp_path, monkeypatch):
 
     assert (main / "lib.patch").read_text() == original
     assert (main / "formatted-lib.patch").read_text() == original
+    assert len(list(main.glob("formatted-formatted-*lib.patch"))) == 2
 
 
 def test_line_endings_are_not_translated(tmp_path, monkeypatch):
