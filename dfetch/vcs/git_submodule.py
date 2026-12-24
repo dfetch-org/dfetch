@@ -194,15 +194,16 @@ def ensure_abs_url(root_url: str, rel_url: str) -> str:
         return rel_url
 
     base = root_url.rstrip("/")
+    is_path = root_url.startswith("/")
     separator = "/"
     while rel_url.startswith(("./", "../")):
         step, _, rel_url = rel_url.partition("/")
         if step == "..":
             # Also step over the ':' in scp-like urls, e.g. git@host:repo.git
-            separator = "/" if "/" in base else ":"
+            separator = "/" if "/" in base or is_path else ":"
             base = base.rpartition(separator)[0]
 
-    return f"{base}{separator}{rel_url}" if base else rel_url
+    return f"{base}{separator}{rel_url}" if base or is_path else rel_url
 
 
 # ---------------------------------------------------------------------------
