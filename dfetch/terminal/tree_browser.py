@@ -120,13 +120,13 @@ class TreeBrowser:
 
     def _cascade_selection(self, parent_idx: int, selected: bool) -> None:
         """Set *selected* on all loaded descendants of *parent_idx*."""
-        for node in _with_collapsed(self._nodes[parent_idx].collapsed_nodes):
+        for node in with_collapsed(self._nodes[parent_idx].collapsed_nodes):
             node.selected = selected
         parent_depth = self._nodes[parent_idx].depth
         for i in range(parent_idx + 1, len(self._nodes)):
             if self._nodes[i].depth <= parent_depth:
                 break
-            for node in _with_collapsed([self._nodes[i]]):
+            for node in with_collapsed([self._nodes[i]]):
                 node.selected = selected
 
     # ------------------------------------------------------------------
@@ -219,7 +219,7 @@ class TreeBrowser:
         """Confirm selection (multi), pick node (dirs_selectable), expand/collapse, or pick leaf."""
         node = self._nodes[self._idx]
         if self._config.multi:
-            return [item.path for item in _with_collapsed(self._nodes) if item.selected]
+            return [item.path for item in with_collapsed(self._nodes) if item.selected]
         if node.is_dir:
             if self._config.dirs_selectable:
                 return [node.path]
@@ -333,11 +333,11 @@ def tree_single_pick(
 # ---------------------------------------------------------------------------
 
 
-def _with_collapsed(nodes: list[TreeNode]) -> Iterator[TreeNode]:
+def with_collapsed(nodes: list[TreeNode]) -> Iterator[TreeNode]:
     """Iterate over *nodes* including the ones hidden in collapsed directories."""
     for node in nodes:
         yield node
-        yield from _with_collapsed(node.collapsed_nodes)
+        yield from with_collapsed(node.collapsed_nodes)
 
 
 def all_descendants_deselected(nodes: list[TreeNode], parent_idx: int) -> bool:
@@ -366,7 +366,7 @@ def deselected_paths(nodes: list[TreeNode]) -> list[str]:
     """
     paths: list[str] = []
     dirs: set[str] = set()
-    nodes = list(_with_collapsed(nodes))
+    nodes = list(with_collapsed(nodes))
 
     for i, node in enumerate(nodes):
         if node.selected:

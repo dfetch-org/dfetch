@@ -41,6 +41,7 @@ from dfetch.terminal.tree_browser import (
     run_tree_browser,
     tree_pick_from_names,
     tree_single_pick,
+    with_collapsed,
 )
 from dfetch.util.purl import vcs_url_to_purl
 from dfetch.util.versions import (
@@ -533,8 +534,8 @@ def _ask_src(ls_function: LsFunction) -> str:
 
 
 def _should_proceed_with_ignore(nodes: list[TreeNode]) -> bool:
-    """Warn and confirm when every visible node has been deselected."""
-    if any(n.selected for n in nodes):
+    """Warn and confirm when every node has been deselected."""
+    if any(node.selected for node in with_collapsed(nodes)):
         return True
     logger.warning(
         "You have deselected everything. This will ignore all files in the project."
