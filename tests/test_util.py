@@ -3,6 +3,8 @@
 # mypy: ignore-errors
 # flake8: noqa
 
+from unittest.mock import patch
+
 import pytest
 
 from dfetch.util.util import (
@@ -225,3 +227,34 @@ def test_glob_within_root_empty_pattern(tmp_path):
 
     assert safe == []
     assert escaped == []
+
+
+# ---------------------------------------------------------------------------
+# hash_directory / copy_src_subset - regressions
+# ---------------------------------------------------------------------------
+
+
+def _fill(root, names):
+    for name in names:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"content of {name}")
+
+
+@pytest.mark.parametrize("ignored", ["sub/ignored.o", "sub/build"])
+def test_hash_directory_skips_nested_entries(tmp_path, ignored):
+    """Ignored files and directories are given relative to the hashed directory."""
+    _fill(tmp_path, ["a", "sub/b"])
+    before = hash_directory(str(tmp_path), [ignored])
+    _fill(tmp_path, [ignored if ignored.endswith(".o") else f"{ignored}/out"])
+
+    assert hash_directory(str(tmp_path), [ignored]) == before
+
+
+def test_hash_directory_only_skips_the_given_path(tmp_path):
+    """A file with the same name in another directory still counts."""
+    _fill(tmp_path, ["a", "sub/a"])
+    before = hash_directory(str(tmp_path), ["a"])
+    (tmp_path / "sub" / "a").write_text("changed")
+
+    assert hash_directory(str(tmp_path), ["a"]) != before
