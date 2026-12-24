@@ -33,3 +33,12 @@ def test_diff_with_non_utf8_content(tmp_path, monkeypatch):
 
     sh("git", "apply", main / "lib.patch", cwd=remote)
     assert (remote / "a").read_bytes() == b"\xe9t\xe9\nc\n"
+
+
+def test_diff_with_non_ascii_file_name(tmp_path, monkeypatch):
+    """Files that git would quote end up in the patch."""
+    _, main = _vendored(tmp_path, monkeypatch, {"a": "1\n"})
+    write_files(main, {"lib/é.txt": "hi\n"})
+
+    assert dfetch("diff", "lib")
+    assert "+++ b/é.txt" in (main / "lib.patch").read_text(encoding="utf-8")

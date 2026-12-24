@@ -18,6 +18,7 @@ from dfetch.vcs.git import (
     _build_git_ssh_command,
 )
 from dfetch.vcs.git_types import CheckoutOptions
+from tests.workspace import git_commit, sh, write_files
 
 # ---------------------------------------------------------------------------
 # unique_parent_dirs  (dfetch.util.util)
@@ -461,3 +462,18 @@ def test_eol_attributes_no_paths_skips_git_call(tmp_path):
     with patch("dfetch.vcs.git.run_on_cmdline") as mock_run:
         assert GitLocalRepo(tmp_path).eol_attributes([]) == {}
     mock_run.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+def test_non_ascii_untracked_and_ignored_files(tmp_path, monkeypatch):
+    """Git quotes such names unless told otherwise."""
+    repo = git_commit(tmp_path / "repo", {".gitignore": "*.o\n"})
+    write_files(repo, {"café.txt": "1", "café.o": "2"})
+    monkeypatch.chdir(repo)
+
+    assert GitLocalRepo(str(repo)).ignored_files() == ["café.o"]
+    assert GitLocalRepo(str(repo)).untracked_files_patch().files == ["café.txt"]
