@@ -58,6 +58,8 @@ class Patch:
     @staticmethod
     def from_file(path: str | Path) -> Patch:
         """Create patch object from file."""
+        if not Path(path).is_file():
+            raise RuntimeError(f'Patch file "{path}" not found')
         ps = patch_ng.fromfile(str(path))
         result = PatchResult()
 
