@@ -152,3 +152,16 @@ def test_latest_tag_from_list(name, current_tag, available_tags, expected_tag):
     latest_tag = dfetch.util.versions.latest_tag_from_list(current_tag, available_tags)
 
     assert expected_tag == latest_tag
+
+
+@pytest.mark.parametrize(
+    "current, available, expected",
+    [
+        ("2024.01.05", ["2024.01.05", "2024.02.01"], "2024.02.01"),
+        ("2024.09.30", ["2024.09.30", "2024.10.01"], "2024.10.01"),
+        ("v24.04", ["v24.04", "v24.08"], "v24.08"),
+    ],
+)
+def test_latest_tag_with_leading_zeros(current, available, expected):
+    """Calendar versions are often zero-padded."""
+    assert dfetch.util.versions.latest_tag_from_list(current, available) == expected
