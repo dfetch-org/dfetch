@@ -19,6 +19,7 @@ Release 0.15.0 (unreleased)
 * Fix GitHub release purls dropping tags like ``nightly`` and ``-rc1`` suffixes (#1461)
 * Fix a missing patch file crashing instead of reporting an error (#1461)
 * Fix patches with new files being rejected by ``git apply`` and ``git am`` (#1461)
+* Fix patches losing Windows line endings (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
