@@ -45,3 +45,17 @@ def test_formatted_patch_applies_upstream(tmp_path, monkeypatch, src, changes):
 
     for name, content in changes.items():
         assert (remote / "src" / name).read_text() == content
+
+
+def test_crlf_patch_survives_update_and_format(tmp_path, monkeypatch):
+    """Windows line endings are part of the content of a patch."""
+    changed = {"a.c": b"2\r\n5\r\n"}
+    files = {"src/a.c": b"1\r\n5\r\n"}
+    remote, main = _patched(tmp_path, monkeypatch, "src", changed, files)
+
+    assert dfetch("update", "--force")
+    assert (main / "lib" / "a.c").read_bytes() == changed["a.c"]
+
+    assert dfetch("format-patch", "--output-directory", "out")
+    sh("git", "apply", main / "out" / "lib.patch", cwd=remote)
+    assert (remote / "src" / "a.c").read_bytes() == changed["a.c"]
