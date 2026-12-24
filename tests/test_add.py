@@ -4,6 +4,7 @@
 # flake8: noqa
 
 import argparse
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, call, patch
 
@@ -14,6 +15,7 @@ from dfetch.manifest.manifest import Manifest
 from dfetch.manifest.project import ProjectEntry, ProjectEntryDict
 from dfetch.manifest.remote import Remote
 from tests.manifest_mock import mock_manifest
+from tests.workspace import dfetch, git_commit, project, write_manifest
 
 # ---------------------------------------------------------------------------
 # Helper factories
@@ -902,3 +904,43 @@ def test_add_create_menu_interactive_flag():
     Add.create_menu(subparsers)
     parsed = parser.parse_args(["add", "-i", "https://example.com/repo.git"])
     assert parsed.interactive is True
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(name="workspace")
+def _workspace(tmp_path, monkeypatch):
+    git_commit(tmp_path / "lib", {"a": "1"})
+    url = (tmp_path / "lib").as_uri()
+    write_manifest(
+        tmp_path / "super",
+        project("lib", url, dst="ext/lib"),
+        project("other", url, dst="ext/other"),
+    )
+    monkeypatch.chdir(tmp_path / "super")
+    return url
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["--name", "lib"], ["--dst", "../outside"], ["--dst", "ext/other"]],
+    ids=["duplicate name", "dst outside of project", "dst in use"],
+)
+def test_add_rejects_what_makes_the_manifest_unusable(workspace, args):
+    """The manifest is left alone when the given fields are not usable."""
+    before = Path("dfetch.yaml").read_text()
+
+    assert not dfetch("add", workspace, *args)
+    assert Path("dfetch.yaml").read_text() == before
+
+
+def test_add_same_remote_twice_gets_its_own_destination(workspace):
+    """The guessed destination follows the name that was made unique."""
+    assert dfetch("add", workspace)
+
+    destinations = re.findall(r"dst: (\S+)", Path("dfetch.yaml").read_text())
+    assert len(destinations) == 3
+    assert len(set(destinations)) == 3
