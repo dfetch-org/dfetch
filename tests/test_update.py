@@ -211,6 +211,17 @@ def test_failed_update_keeps_the_vendored_copy(tmp_path, monkeypatch, remote):
     ]
 
 
+def test_overlap_is_detected_from_parent_directory(tmp_path, monkeypatch, remote):
+    """Destinations are relative to the manifest, not to the current directory."""
+    parent = tmp_path / "parent"
+    # Seen from the parent directory "sub" would seem to contain the other project
+    write_manifest(parent / "sub", project("sub", remote), project("b", remote))
+    monkeypatch.chdir(parent)
+
+    assert dfetch("update")
+    assert list_files(parent / "sub") == ["b/a", "dfetch.yaml", "sub/a"]
+
+
 @requires_svn
 def test_removed_single_file_is_fetched_again(tmp_path, monkeypatch):
     """The metadata next to a single file doesn't mean the file is there."""
