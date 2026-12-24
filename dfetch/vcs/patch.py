@@ -17,10 +17,11 @@ from pathlib import Path
 
 import patch_ng
 
-from dfetch.log import configure_external_logger
+from dfetch.log import configure_external_logger, get_logger
 from dfetch.util.util import check_no_path_traversal
 
 configure_external_logger("patch_ng")
+logger = get_logger(__name__)
 
 
 class PatchType(Enum):
@@ -137,9 +138,16 @@ class Patch:
     def for_new_files(
         file_paths: list[str] | list[Path], patch_type: PatchType
     ) -> Patch:
-        """Create a patch for multiple new files."""
+        """Create a patch for multiple new files.
+
+        Links are left out: following them could put content from outside the
+        project in the patch.
+        """
         patch: Patch | None = None
         for file in file_paths:
+            if os.path.islink(file):
+                logger.warning(f"Left link {file} out of the patch")
+                continue
             new_patch = Patch._for_new_file(file, patch_type)
             if not new_patch.is_empty():
                 if patch is None:

@@ -536,18 +536,19 @@ class SvnRepo:
     @staticmethod
     def _files_below(path: str) -> list[str]:
         """List what svn would add for untracked *path*; svn only reports the top."""
-        if not os.path.isdir(path):
+        if os.path.islink(path) or not os.path.isdir(path):
             return [path]
-        if os.path.islink(path):
-            logger.warning(f"Skipping {path}, it is a link to a directory")
-            return []
 
         ignored = SvnRepo._global_ignores(os.path.dirname(path))
         found: list[str] = []
         for root, directories, files in os.walk(path, onerror=_raise_unreadable):
             directories[:] = _without_matches(directories, ignored)
+            links = [
+                name for name in directories if os.path.islink(os.path.join(root, name))
+            ]
             found += [
-                os.path.join(root, name) for name in _without_matches(files, ignored)
+                os.path.join(root, name)
+                for name in links + _without_matches(files, ignored)
             ]
         return sorted(found)
 
