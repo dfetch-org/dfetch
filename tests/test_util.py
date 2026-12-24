@@ -11,6 +11,7 @@ from dfetch.util.util import (
     copy_src_subset,
     glob_within_root,
     hash_directory,
+    legacy_hash_directory,
     prune_files_by_pattern,
     strip_glob_prefix,
 )
@@ -258,3 +259,14 @@ def test_hash_directory_only_skips_the_given_path(tmp_path):
     (tmp_path / "sub" / "a").write_text("changed")
 
     assert hash_directory(str(tmp_path), ["a"]) != before
+
+
+def test_legacy_hash_directory_matches_older_releases(tmp_path):
+    """Metadata written by Dfetch 0.14 has hashes that should still be recognised."""
+    # Older releases skipped every file with the given name, not only the one in the root
+    _fill(tmp_path, ["a", "sub/a", "sub/b"])
+
+    legacy_hash = legacy_hash_directory(str(tmp_path), ["a"])
+
+    assert legacy_hash == "226eccad8e66558c226e5c327d8270a2"
+    assert legacy_hash != hash_directory(str(tmp_path), ["a"])

@@ -15,6 +15,7 @@ from dfetch.project.metadata import Dependency, InvalidMetadataError, Metadata
 from dfetch.util.util import (
     check_no_path_traversal,
     hash_directory,
+    legacy_hash_directory,
     safe_rm,
 )
 from dfetch.util.versions import latest_tag_from_list
@@ -495,10 +496,13 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
         """
         logger.debug(f"Checking if there were local changes in {self.local_path}")
         on_disk_hash = self._on_disk_hash()
+        if not on_disk_hash:
+            return False
 
-        return bool(on_disk_hash) and on_disk_hash != hash_directory(
-            self.local_path,
-            skiplist=[self.__metadata.FILENAME] + list(files_to_ignore),
+        skiplist = [self.__metadata.FILENAME] + list(files_to_ignore)
+        return on_disk_hash not in (
+            hash_directory(self.local_path, skiplist=skiplist),
+            legacy_hash_directory(self.local_path, skiplist),
         )
 
     @abstractmethod

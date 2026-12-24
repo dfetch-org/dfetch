@@ -206,8 +206,49 @@ def find_file(name: str, path: str = ".") -> list[str]:
     ]
 
 
+def _is_skipped(rel_path: PurePath, skiplist: set[str]) -> bool:
+    """Return True when *rel_path* or one of its parent directories is in *skiplist*."""
+    return any(
+        candidate.as_posix() in skiplist for candidate in (rel_path, *rel_path.parents)
+    )
+
+
+def _files_to_hash(path: str, skiplist: list[str] | None) -> list[PurePath]:
+    """List the files below *path* relative to it, in the order of the file system."""
+    skip = {PurePath(entry).as_posix() for entry in skiplist or []}
+    rel_paths = (
+        PurePath(os.path.relpath(os.path.join(root, name), path))
+        for root, _, files in os.walk(path)
+        for name in files
+    )
+    return [rel_path for rel_path in rel_paths if not _is_skipped(rel_path, skip)]
+
+
 def hash_directory(path: str, skiplist: list[str] | None) -> str:
-    """Hash a directory with all its files."""
+    """Hash a directory with all its files.
+
+    Args:
+        path: Directory (or single file) to hash.
+        skiplist: Files and directories to leave out, relative to *path*.
+    """
+    digest = hashlib.md5(usedforsecurity=False)
+
+    for rel_path in _files_to_hash(path, skiplist):
+        # Hash the path and add to the digest to account for empty files/directories
+        digest.update(
+            hashlib.md5(os.fsencode(rel_path.name), usedforsecurity=False).digest()
+        )
+        digest = hash_file(os.path.join(path, rel_path), digest)
+
+    return digest.hexdigest()
+
+
+def legacy_hash_directory(path: str, skiplist: list[str] | None) -> str:
+    """Hash a directory the way *Dfetch* 0.14 and older did.
+
+    Only meant to recognise hashes in existing metadata files, so projects that
+    were fetched with an older version are not reported as locally changed.
+    """
     digest = hashlib.md5(usedforsecurity=False)
     skiplist = skiplist or []
 
