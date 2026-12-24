@@ -76,6 +76,7 @@ class Patch:
 
         if not ps or not ps.items:
             raise RuntimeError(f'Invalid or empty patch: "{path}"')
+        _join_renames(ps)
         return Patch(ps, path=str(path), _result=result)
 
     @staticmethod
@@ -84,6 +85,7 @@ class Patch:
         ps = patch_ng.fromstring(data)
         if not ps or not ps.items:
             raise RuntimeError("Invalid patch input")
+        _join_renames(ps)
         return Patch(ps)
 
     @staticmethod
@@ -203,6 +205,10 @@ class Patch:
                 patch_lines.append(_decode(headline.rstrip(b"\r\n")))
 
             source, target = _decode(p.source), _decode(p.target)
+            if _is_rename(p):
+                patch_lines += [f"rename from {source}", f"rename to {target}"]
+                continue
+
             if p.type == patch_ng.GIT:
                 if source != "/dev/null":
                     source = "a/" + source
@@ -253,9 +259,6 @@ class Patch:
         if prefix:
             prefix += b"/"
 
-        diff_git = re.compile(
-            r"^diff --git (?:(?P<a>a/))?(?P<old>.+) (?:(?P<b>b/))?(?P<new>.+?)[\r\n]*$"
-        )
         svn_index = re.compile(rb"^Index: (?P<target>.+)$")
 
         for file in self._patchset.items:
@@ -264,24 +267,8 @@ class Patch:
 
             for idx, line in enumerate(file.header):
 
-                git_match = diff_git.match(_decode(line))
-                if git_match:
-                    file.header[idx] = (
-                        b"diff --git "
-                        + (
-                            git_match.group("a").encode()
-                            if git_match.group("a")
-                            else b""
-                        )
-                        + _rewrite_path(prefix, _encode(git_match.group("old")))
-                        + b" "
-                        + (
-                            git_match.group("b").encode()
-                            if git_match.group("b")
-                            else b""
-                        )
-                        + _rewrite_path(prefix, _encode(git_match.group("new")))
-                    )
+                if line.startswith(b"diff --git "):
+                    file.header[idx] = _git_header(file.source, file.target)[0]
                     break
 
                 svn_match = svn_index.match(line)
@@ -300,8 +287,9 @@ class Patch:
 
         if required.value == patch_ng.GIT:
             for file in self._patchset.items:
-                file.header = _git_header(file.source, file.target)
-                file.type = required.value
+                if file.type != required.value:
+                    file.header = _git_header(file.source, file.target)
+                    file.type = required.value
         elif required.value == patch_ng.SVN:
             for file in self._patchset.items:
                 file.header = [b"Index: " + file.target + b"\n", b"=" * 67 + b"\n"]
@@ -345,6 +333,36 @@ def _encode(text: str) -> bytes:
 def _decode(data: bytes) -> str:
     """Decode patch content, keeping bytes that aren't UTF-8 as surrogate escapes."""
     return data.decode("utf-8", errors="surrogateescape")
+
+
+def _is_rename(item: patch_ng.Patch) -> bool:
+    """Check if *item* only renames a file, any changes in it are in the next item."""
+    return (
+        item.type == patch_ng.GIT
+        and not item.hunks
+        and item.source != item.target
+        and b"/dev/null" not in (item.source, item.target)
+    )
+
+
+def _join_renames(patchset: patch_ng.PatchSet) -> None:
+    """Fix what patch_ng makes of renamed files.
+
+    It doesn't recognize renames if there is a space in the name. If the file is
+    also changed, it doesn't see that those changes are in the git format as well.
+    """
+    for item, changes in zip(patchset.items, [*patchset.items[1:], None]):
+        if not _is_rename(item):
+            continue
+        item.mode = "rename"
+        if changes and (
+            re.sub(b"^[ab]/", b"", changes.source or b"") == item.source
+            and re.sub(b"^[ab]/", b"", changes.target or b"") == item.target
+        ):
+            changes.source, changes.target = item.source, item.target
+            changes.type = patch_ng.GIT
+    if all(item.type == patch_ng.GIT for item in patchset.items):
+        patchset.type = patch_ng.GIT
 
 
 def _is_non_utf8(item: patch_ng.Patch) -> bool:
@@ -407,6 +425,10 @@ def _reverse_patch(patch_text: str) -> str:
 
     for file in patch.items:
         reverse_patch_lines.extend(line.rstrip(b"\r\n") for line in file.header)
+        if _is_rename(file):
+            reverse_patch_lines.append(b"rename from " + file.target)
+            reverse_patch_lines.append(b"rename to " + file.source)
+            continue
         reverse_patch_lines.append(b"--- " + file.target)
         reverse_patch_lines.append(b"+++ " + file.source)
         for hunk in file.hunks:
