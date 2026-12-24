@@ -148,3 +148,39 @@ def test_unreadable_untracked_directory_in_svn_is_reported(tmp_path, monkeypatch
 
     with pytest.raises(RuntimeError, match="Permission denied"):
         SvnRepo._files_below(str(tmp_path))
+
+
+@pytest.fixture(name="private")
+def _private(tmp_path):
+    write_files(tmp_path / "private", {"file": "secret\n"})
+    return tmp_path / "private"
+
+
+def _add_links(lib, private):
+    write_files(lib, {"new/file": "added\n"})
+    for directory in (lib, lib / "new"):
+        (directory / "file_link").symlink_to(private / "file")
+        (directory / "dir_link").symlink_to(private)
+
+
+@requires_svn
+@pytest.mark.skipif(os.name == "nt", reason="Symlinks need extra rights on Windows")
+def test_diff_does_not_follow_links_to_files_in_svn(tmp_path, monkeypatch, private):
+    """This holds for links at any level in the project."""
+    main = _vendored_in_svn(tmp_path, monkeypatch)
+    _add_links(main / "lib", private)
+
+    assert dfetch("diff", "lib")
+    assert "+added" in (main / "lib.patch").read_text()
+    assert "secret" not in (main / "lib.patch").read_text()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Symlinks need extra rights on Windows")
+def test_diff_does_not_follow_links_in_git(tmp_path, monkeypatch, private):
+    """Git lists links to directories as if they are files."""
+    _, main = _vendored(tmp_path, monkeypatch, {"a": "1\n"})
+    _add_links(main / "lib", private)
+
+    assert dfetch("diff", "lib")
+    assert "+added" in (main / "lib.patch").read_text()
+    assert "secret" not in (main / "lib.patch").read_text()
