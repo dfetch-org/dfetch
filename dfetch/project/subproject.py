@@ -188,7 +188,16 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
             self._restore_destination(backup_dir)
             raise
         if backup_dir:
+            self._remove_backup(backup_dir)
+
+    def _remove_backup(self, backup_dir: str) -> None:
+        """Remove the previous files, failing to do so is no reason to stop."""
+        try:
             safe_rm(backup_dir)
+        except (OSError, RuntimeError) as exc:
+            logger.print_warning_line(
+                self.__project.name, f"could not remove {backup_dir}: {exc}"
+            )
 
     def _restore_destination(self, backup_dir: str) -> None:
         """Move the destination back, the backup is kept if that isn't possible."""
