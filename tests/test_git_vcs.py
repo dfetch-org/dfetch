@@ -469,6 +469,19 @@ def test_eol_attributes_no_paths_skips_git_call(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_find_branch_containing_sha_with_multiple_branches(tmp_path):
+    """A single branch name is returned, also if several branches have the commit."""
+    repo = git_commit(tmp_path / "repo", {"a": "1"})
+    sha = sh("git", "rev-parse", "HEAD", cwd=repo).strip()
+    # Git lists the checked out "main" first, with a "*" in front of it
+    sh("git", "branch", "other", cwd=repo)
+    sh("git", "branch", "zeta", cwd=repo)
+
+    found = GitLocalRepo(str(repo)).find_branch_containing_sha(sha)
+
+    assert found in ("main", "other", "zeta")
+
+
 def test_non_ascii_untracked_and_ignored_files(tmp_path, monkeypatch):
     """Git quotes such names unless told otherwise."""
     repo = git_commit(tmp_path / "repo", {".gitignore": "*.o\n"})
