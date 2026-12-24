@@ -572,13 +572,11 @@ class ArchiveLocalRepo:
         ArchiveLocalRepo._check_no_member_traverses_symlink(members)
 
     @staticmethod
-    def _restore_executable_bits(members: list[zipfile.ZipInfo], dest_dir: str) -> None:
+    def _restore_executable_bits(info: zipfile.ZipInfo, path: str) -> None:
         """Make files executable that were so when zipped; :mod:`zipfile` drops this."""
-        for info in members:
-            executable_bits = (info.external_attr >> 16) & 0o111
-            path = os.path.join(dest_dir, info.filename)
-            if executable_bits and os.path.isfile(path):
-                os.chmod(path, stat.S_IMODE(os.stat(path).st_mode) | executable_bits)
+        executable_bits = (info.external_attr >> 16) & 0o111
+        if executable_bits and os.path.isfile(path):
+            os.chmod(path, stat.S_IMODE(os.stat(path).st_mode) | executable_bits)
 
     @staticmethod
     def _extract_raw(archive_path: str, dest_dir: str) -> None:
@@ -605,9 +603,10 @@ class ArchiveLocalRepo:
                     tf.extractall(dest_dir)  # nosec B202
         elif lower.endswith(".zip") or zipfile.is_zipfile(archive_path):
             with zipfile.ZipFile(archive_path) as zf:
-                members = ArchiveLocalRepo.check_zip_members(zf)
-                zf.extractall(dest_dir)  # nosec B202
-                ArchiveLocalRepo._restore_executable_bits(members, dest_dir)
+                for info in ArchiveLocalRepo.check_zip_members(zf):
+                    # The path can differ from the name, e.g. without a drive letter
+                    path = zf.extract(info, dest_dir)
+                    ArchiveLocalRepo._restore_executable_bits(info, path)
         else:
             raise RuntimeError(
                 f"Unsupported archive format: '{archive_path}'. "
