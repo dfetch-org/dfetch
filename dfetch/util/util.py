@@ -228,7 +228,7 @@ def _files_to_hash(path: str, skiplist: list[str] | None) -> list[PurePath]:
 
 
 def hash_directory(path: str, skiplist: list[str] | None) -> str:
-    """Hash a directory with all its files.
+    """Hash a directory with all its files, or a single file.
 
     The result only depends on the names and contents of the files, not on the
     order in which the file system happens to list them.
@@ -238,6 +238,11 @@ def hash_directory(path: str, skiplist: list[str] | None) -> str:
         skiplist: Files and directories to leave out, relative to *path*.
     """
     digest = hashlib.md5(usedforsecurity=False)
+
+    if os.path.isfile(path):
+        name = os.path.basename(path)
+        digest.update(hashlib.md5(name.encode(), usedforsecurity=False).digest())
+        return hash_file(path, digest).hexdigest()
 
     for rel_path in _files_to_hash(path, skiplist):
         # Hash the path and add to the digest to account for empty files/directories
