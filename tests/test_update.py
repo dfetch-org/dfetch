@@ -4,6 +4,7 @@
 # flake8: noqa
 
 import argparse
+import logging
 import tarfile
 from pathlib import Path
 from unittest.mock import ANY, Mock, patch
@@ -12,7 +13,9 @@ import pytest
 
 from dfetch.commands.update import Update
 from dfetch.manifest.project import ProjectEntry
+from dfetch.project.svnsubproject import SvnSubProject
 from dfetch.util.util import safe_rm
+from dfetch.vcs.git_submodule import move_src_folder_up
 from tests.manifest_mock import mock_manifest
 from tests.workspace import (
     dfetch,
@@ -332,3 +335,26 @@ def test_single_file_in_root_brings_its_license(tmp_path, monkeypatch):
 
     assert dfetch("update")
     assert (main / "LICENSE").read_text() == "theirs"
+
+
+@pytest.mark.parametrize(
+    "warn",
+    [
+        lambda remote: move_src_folder_up(remote, "missing"),
+        lambda remote: move_src_folder_up(remote, "/absolute"),
+        lambda remote: SvnSubProject(
+            ProjectEntry({"name": "lib", "url": remote, "dst": "a.h"})
+        )._export_license(remote, "LICENSE", "1", ""),
+    ],
+    ids=["src without matches", "absolute src", "existing license"],
+)
+def test_warnings_do_not_show_passwords(tmp_path, monkeypatch, caplog, warn):
+    """The output often ends up in the logs of a CI server."""
+    write_files(tmp_path, {"LICENSE": "ours"})
+    monkeypatch.chdir(tmp_path)
+
+    with patch.object(logging.getLogger("dfetch"), "propagate", True):
+        warn("https://user:secret@example.com/repo")
+
+    assert "example.com/repo" in caplog.text
+    assert "secret" not in caplog.text
