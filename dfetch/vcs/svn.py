@@ -354,6 +354,17 @@ class SvnRepo:
         return (os.linesep * 2).join(entries)
 
     @staticmethod
+    def _split_externals_owner(entry: str) -> tuple[str, str]:
+        """Split ``<path> - <definitions>`` into the path and the definitions.
+
+        Only ``<path> -`` at the start of a line counts, as the definitions
+        themselves can contain a dash as well (``-r <rev>``).
+        """
+        owner_pattern = re.compile(r"^(.+?)[ \t]+-(?=\s|$)", re.MULTILINE)
+        owners = owner_pattern.findall(entry)
+        return (owners[-1] if owners else "", owner_pattern.sub("", entry))
+
+    @staticmethod
     def _parse_externals(
         output: str, repo_root: str, toplevel: str = ""
     ) -> list[External]:
@@ -365,18 +376,11 @@ class SvnRepo:
             toplevel: Local working-copy root to record in each External.
         """
         externals: list[External] = []
-        path_pattern = r"(.+?)\s+-"
         for entry in output.split(os.linesep * 2):
-            match: re.Match[str] | None = None
-            local_path: str = ""
-            for match in re.finditer(path_pattern, entry):
-                pass
-            if match:
-                local_path = match.group(1)
-                entry = re.sub(path_pattern, "", entry)
+            local_path, entry = SvnRepo._split_externals_owner(entry)
 
             for match in re.finditer(
-                r"-r\s+(\d+)\s+(\S+?)(?:@\d+)?\s+(\S+)|([^@\s-][^@\s]*)(?:@(\d+))?\s+([^\s]+)",
+                r"-r\s*(\d+)\s+(\S+?)(?:@\d+)?\s+(\S+)|([^@\s-][^@\s]*)(?:@(\d+))?\s+([^\s]+)",
                 entry,
             ):
                 if match.group(1):
