@@ -294,3 +294,25 @@ def test_legacy_hash_directory_matches_older_releases(tmp_path):
 
     assert legacy_hash == "226eccad8e66558c226e5c327d8270a2"
     assert legacy_hash != hash_directory(str(tmp_path), ["a"])
+
+
+def test_copy_src_subset_supports_glob(tmp_path):
+    """The documented ``src: src/*.h`` works for archives."""
+    source, dest = tmp_path / "source", tmp_path / "dest"
+    _fill(source, ["src/a.c", "src/b.h", "src/c.h", "other/d.h"])
+    dest.mkdir()
+
+    copy_src_subset(str(source), str(dest), "src/*.h", keep_licenses=False)
+
+    assert sorted(file.name for file in dest.iterdir()) == ["b.h", "c.h"]
+
+
+def test_copy_src_subset_glob_without_match(tmp_path):
+    """A glob that matches nothing is reported to the user."""
+    _fill(tmp_path / "source", ["src/a.c"])
+    (tmp_path / "dest").mkdir()
+
+    with pytest.raises(RuntimeError, match="not found"):
+        copy_src_subset(
+            str(tmp_path / "source"), str(tmp_path / "dest"), "*.h", keep_licenses=False
+        )

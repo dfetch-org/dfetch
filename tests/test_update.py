@@ -222,6 +222,21 @@ def test_overlap_is_detected_from_parent_directory(tmp_path, monkeypatch, remote
     assert list_files(parent / "sub") == ["b/a", "dfetch.yaml", "sub/a"]
 
 
+def test_glob_as_src_of_archive(tmp_path, monkeypatch):
+    """The documented glob in ``src:`` works for archives as well."""
+    archive = tmp_path / "a.tar.gz"
+    write_files(tmp_path / "pkg", {"src/a.c": "1", "src/b.h": "2", "LICENSE": "l"})
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(tmp_path / "pkg", "pkg")
+    main = tmp_path / "super"
+    entry = project("lib", archive.as_uri(), vcs="archive", src='"src/*.h"')
+    write_manifest(main, entry)
+    monkeypatch.chdir(main)
+
+    assert dfetch("update")
+    assert list_files(main / "lib") == ["LICENSE", "b.h"]
+
+
 @requires_svn
 def test_removed_single_file_is_fetched_again(tmp_path, monkeypatch):
     """The metadata next to a single file doesn't mean the file is there."""
