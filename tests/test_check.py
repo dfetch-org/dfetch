@@ -5,6 +5,8 @@
 
 import argparse
 import json
+import os
+import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -83,3 +85,13 @@ def test_local_change_in_subdirectory_is_reported(tmp_path, monkeypatch):
 def _reported_rules(report):
     results = json.loads(report.read_text())["runs"][0]["results"]
     return " ".join(result["ruleId"] for result in results)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Needs any byte in file names")
+def test_file_name_that_is_not_utf8(tmp_path, monkeypatch):
+    """Git on Linux allows any byte in a file name."""
+    remote = git_commit(tmp_path / "remote", {os.fsdecode(b"\xe9.txt"): "1"})
+    main = git_superproject(tmp_path / "super", project("lib", remote))
+    monkeypatch.chdir(main)
+
+    assert dfetch("check")
