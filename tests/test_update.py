@@ -297,3 +297,38 @@ def test_leftover_backup_does_not_interrupt_update(tmp_path, monkeypatch, remote
         assert dfetch("update")
 
     assert sha in (main / "lib" / ".dfetch_data.yaml").read_text()
+
+
+@requires_svn
+def test_single_file_in_root_of_superproject(tmp_path, monkeypatch):
+    """All commands work and the license of the superproject is left alone."""
+    url = svn_repo(tmp_path / "remote", {"d/a.h": "1\n", "LICENSE": "theirs"})
+    main = tmp_path / "super"
+    write_files(main, {"LICENSE": "ours"})
+    write_manifest(main, project("lib", url, src="d/a.h", dst="a.h", vcs="svn"))
+    git_commit(main)
+    monkeypatch.chdir(main)
+
+    assert dfetch("update")
+    git_commit(main)
+    assert dfetch("update", "--force")
+    assert dfetch("check")
+    assert dfetch("report")
+    write_files(main, {"a.h": "2\n"})
+    assert dfetch("diff", "lib")
+
+    assert (main / "LICENSE").read_text() == "ours"
+    assert "+2" in (main / "lib.patch").read_text()
+
+
+@requires_svn
+def test_single_file_in_root_brings_its_license(tmp_path, monkeypatch):
+    """There is no license yet that could be replaced."""
+    url = svn_repo(tmp_path / "remote", {"d/a.h": "1\n", "LICENSE": "theirs"})
+    main = tmp_path / "super"
+    write_manifest(main, project("lib", url, src="d/a.h", dst="a.h", vcs="svn"))
+    git_commit(main)
+    monkeypatch.chdir(main)
+
+    assert dfetch("update")
+    assert (main / "LICENSE").read_text() == "theirs"
