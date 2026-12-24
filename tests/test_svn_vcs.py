@@ -188,3 +188,40 @@ def test_browse_tag(tmp_path):
 
     with SvnRemote(url).browse_tree("v1") as ls:
         assert ls("") == [("a", False)]
+
+
+@pytest.fixture(name="svn_config")
+def _svn_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    name = "Subversion" if os.name == "nt" else ".subversion"
+    (tmp_path / name).mkdir()
+    return tmp_path / name / "config"
+
+
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ("", True),
+        ("[miscellany]\n# global-ignores = x\n", True),
+        ("[miscellany]\nglobal-ignores =\n", False),
+        ("[miscellany]\nglobal-ignores = *.x\n  *.o\n", True),
+        ("this is no valid configuration", True),
+    ],
+)
+def test_default_ignores_can_be_configured(svn_config, config, expected):
+    """The configuration of the user replaces the defaults of svn."""
+    svn_config.write_text(config)
+
+    with patch.object(SvnRepo, "_inherited_property", return_value=""):
+        assert ("*.o" in SvnRepo._global_ignores("lib")) == expected
+
+
+def test_inherited_ignores_can_contain_spaces():
+    """Each line of the property is a pattern."""
+    props = os.linesep.join([". - cache data", "*.gen", "", "lib - *.tmp", ""])
+
+    with patch.object(SvnRepo, "_inherited_property", return_value=props):
+        ignores = SvnRepo._global_ignores("lib")
+
+    assert ignores[-3:] == ["cache data", "*.gen", "*.tmp"]
