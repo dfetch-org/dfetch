@@ -185,14 +185,26 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
         try:
             yield
         except BaseException:
-            safe_rm(self.local_path)
-            if backup_dir:
-                backup = os.path.join(backup_dir, os.path.basename(self.local_path))
-                os.replace(backup, self.local_path)
+            self._restore_destination(backup_dir)
             raise
-        finally:
+        if backup_dir:
+            safe_rm(backup_dir)
+
+    def _restore_destination(self, backup_dir: str) -> None:
+        """Move the destination back, the backup is kept if that isn't possible."""
+        destination = pathlib.Path(self.local_path)
+        try:
+            safe_rm(destination)
             if backup_dir:
-                safe_rm(backup_dir)
+                os.replace(pathlib.Path(backup_dir, destination.name), destination)
+                os.rmdir(backup_dir)
+        except (OSError, RuntimeError) as exc:
+            # Only warn, so the reason that the fetch failed is still reported
+            location = f", the previous files are in {backup_dir}" if backup_dir else ""
+            logger.print_warning_line(
+                self.__project.name,
+                f"could not restore {self.local_path}{location}: {exc}",
+            )
 
     def _set_destination_aside(self) -> str:
         """Move an existing destination to a new directory next to it and return that."""
