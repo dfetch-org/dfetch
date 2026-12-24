@@ -436,6 +436,22 @@ def test_orphan_gitlinks_dropped_leaves_a_conflicted_gitlink_untouched(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "root_url, rel_url, expected",
+    [
+        ("https://host/org/repo", "../lib", "https://host/org/lib"),
+        ("https://host/org/repo/", "../lib", "https://host/org/lib"),
+        ("https://host/org/repo", "../../x/lib", "https://host/x/lib"),
+        ("https://host/org/repo", "./lib", "https://host/org/repo/lib"),
+        ("git@host:org/repo", "../../x/lib", "git@host:x/lib"),
+        ("git@host:repo", "../lib", "git@host:lib"),
+    ],
+)
+def test_ensure_abs_url_follows_git(root_url, rel_url, expected):
+    """Relative submodule urls resolve to the same url as git uses."""
+    assert git_submodule.ensure_abs_url(root_url, rel_url) == expected
+
+
 def _fetch(tmp_path, monkeypatch, files, src):
     remote = git_commit(tmp_path / "remote", files)
     write_manifest(tmp_path / "super", project("lib", remote, src=src))
