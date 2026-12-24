@@ -18,6 +18,7 @@ from pathlib import Path
 from dfetch.log import get_logger
 from dfetch.util.cmdline import SubprocessCommandError, run_on_cmdline
 from dfetch.util.license import is_license_file
+from dfetch.util.purl import strip_userinfo
 from dfetch.util.util import (
     glob_within_root,
     move_directory_contents,
@@ -341,6 +342,7 @@ def move_src_folder_up(remote: str, src: str) -> None:
         remote (str): Name of the root
         src (str): Src folder to move up
     """
+    remote = strip_userinfo(remote)
     if os.path.isabs(src):
         logger.warning(
             f"The 'src:' filter '{src}' is an absolute path; skipping for '{remote}'"

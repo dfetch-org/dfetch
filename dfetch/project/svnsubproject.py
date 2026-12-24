@@ -10,6 +10,7 @@ from dfetch.manifest.version import Version
 from dfetch.project.metadata import Dependency
 from dfetch.project.subproject import SubProject
 from dfetch.util.license import is_license_file
+from dfetch.util.purl import strip_userinfo
 from dfetch.util.util import (
     find_matching_files,
     find_non_matching_files,
@@ -117,7 +118,7 @@ class SvnSubProject(SubProject):
             # A license in the root is most likely the one of the superproject itself
             if os.path.samefile(dest, ".") and os.path.lexists(license_file):
                 logger.warning(
-                    f"Kept the existing {license_file}, the one of {self.remote} is not added"
+                    f"Kept the existing {license_file}, the one of {strip_userinfo(self.remote)} is not added"
                 )
                 return
         SvnRepo.export(f"{root_url}/{license_file}", revision, dest, native_eol)
@@ -156,7 +157,8 @@ class SvnSubProject(SubProject):
                 os.remove(file)
             if not os.listdir(self.local_path):
                 logger.warning(
-                    f"The 'src:' filter '{self.source}' didn't match any files from '{self.remote}'"
+                    f"The 'src:' filter '{self.source}' didn't match any files "
+                    f"from '{strip_userinfo(self.remote)}'"
                 )
 
         if self.source:
