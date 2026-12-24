@@ -9,6 +9,7 @@ Release 0.15.0 (unreleased)
 * Fix local changes check depending on the order in which files are listed (#1461)
 * Fix local changes in single-file projects not being detected (#1461)
 * Fix single-file SVN projects not being fetched again after deleting the file (#1461)
+* Fix ``remove`` leaving the metadata of single-file SVN projects behind (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
