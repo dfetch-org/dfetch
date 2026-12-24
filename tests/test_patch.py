@@ -468,3 +468,24 @@ def test_rename_can_be_reversed(tmp_path, hunk):
     Patch.from_string(text).reverse().apply(root=str(tmp_path))
     assert (tmp_path / "o n").read_text() == "1\n"
     assert not (tmp_path / "n n").exists()
+
+
+@pytest.mark.parametrize("name", ["a/x", "b/x"])
+@pytest.mark.parametrize("patch_type", ["diff --git a/{0} b/{0}\n", ""])
+def test_files_in_directory_named_like_a_prefix(tmp_path, name, patch_type):
+    """Files in ``a`` and ``b`` aren't mistaken for files in the root."""
+    header = patch_type.format(name)
+    source, target = (f"a/{name}", f"b/{name}") if header else (name, name)
+    mode = "{} file mode 100644\n" if header else ""
+    added = (
+        f"{header}{mode.format('new')}--- /dev/null\n+++ {target}\n@@ -0,0 +1 @@\n+1\n"
+    )
+    deleted = f"{header}{mode.format('deleted')}--- {source}\n+++ /dev/null\n@@ -1 +0,0 @@\n-1\n"
+    (tmp_path / "x").write_text("root\n")
+
+    Patch.from_string(added).apply(root=str(tmp_path))
+    assert (tmp_path / name).read_text() == "1\n"
+
+    Patch.from_string(deleted).apply(root=str(tmp_path))
+    assert not (tmp_path / name).exists()
+    assert (tmp_path / "x").read_text() == "root\n"
