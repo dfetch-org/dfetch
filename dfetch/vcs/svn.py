@@ -114,6 +114,27 @@ def _self_and_ancestors(directory: str) -> Generator[str, None, None]:
     yield "."
 
 
+# Ignored by svn itself, unless configured otherwise by the user.
+_DEFAULT_IGNORES = (
+    "*.o *.lo *.la *.al .libs *.so *.so.[0-9]* *.a *.pyc *.pyo __pycache__ "
+    "*.rej *~ #*# .#* .*.swp .DS_Store [Tt]humbs.db"
+).split()
+
+
+def _without_matches(names: list[str], patterns: Sequence[str]) -> list[str]:
+    """Leave out all *names* that match one of the *patterns*."""
+    return [
+        name
+        for name in names
+        if not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+    ]
+
+
+def _raise_unreadable(error: OSError) -> None:
+    """Report a directory that can't be read, :func:`os.walk` would skip it."""
+    raise RuntimeError(f"Cannot read untracked directory: {error}") from error
+
+
 def _match_auto_props_eol_style(props: str, filename: str) -> str | None:
     """Find the ``svn:eol-style`` the given auto-props text requests for *filename*.
 
@@ -291,23 +312,23 @@ class SvnRepo:
     def _inherited_auto_props(self, directory: str) -> str:
         """Get auto-props of the deepest existing versioned ancestor of *directory*."""
         with in_directory(self._path):
-            for candidate in _self_and_ancestors(directory):
-                if not os.path.isdir(candidate):
-                    continue
-                try:
-                    result = _run_svn_raw(
-                        [
-                            "propget",
-                            "svn:auto-props",
-                            "--show-inherited-props",
-                            candidate,
-                        ]
-                    )
-                except SshHostKeyError:
-                    raise
-                except (SubprocessCommandError, RuntimeError):
-                    continue
-                return decode_subprocess_output(result)
+            return SvnRepo._inherited_property("svn:auto-props", directory)
+
+    @staticmethod
+    def _inherited_property(name: str, directory: str) -> str:
+        """Get a property of the deepest existing versioned ancestor of *directory*."""
+        for candidate in _self_and_ancestors(directory):
+            if not os.path.isdir(candidate):
+                continue
+            try:
+                result = _run_svn_raw(
+                    ["propget", name, "--show-inherited-props", candidate]
+                )
+            except SshHostKeyError:
+                raise
+            except (SubprocessCommandError, RuntimeError):
+                continue
+            return decode_subprocess_output(result)
         return ""
 
     def externals(self) -> list[External]:
@@ -498,14 +519,29 @@ class SvnRepo:
 
     @staticmethod
     def _files_below(path: str) -> list[str]:
-        """List all files in *path*; svn only reports the top of an untracked directory."""
+        """List what svn would add for untracked *path*; svn only reports the top."""
         if not os.path.isdir(path):
             return [path]
-        return sorted(
-            os.path.join(root, name)
-            for root, _, files in os.walk(path)
-            for name in files
+        if os.path.islink(path):
+            logger.warning(f"Skipping {path}, it is a link to a directory")
+            return []
+
+        ignored = SvnRepo._global_ignores(os.path.dirname(path))
+        found: list[str] = []
+        for root, directories, files in os.walk(path, onerror=_raise_unreadable):
+            directories[:] = _without_matches(directories, ignored)
+            found += [
+                os.path.join(root, name) for name in _without_matches(files, ignored)
+            ]
+        return sorted(found)
+
+    @staticmethod
+    def _global_ignores(directory: str) -> list[str]:
+        """Get the patterns that svn ignores in any directory below *directory*."""
+        props = SvnRepo._inherited_property(
+            "svn:global-ignores", pathlib.PurePath(directory).as_posix()
         )
+        return [*_DEFAULT_IGNORES, *re.sub(r"(?m)^.* - ", "", props).split()]
 
     @staticmethod
     def export(url: str, rev: str = "", dst: str = ".", native_eol: str = "") -> None:
