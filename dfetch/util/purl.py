@@ -4,7 +4,7 @@ Supports: GitHub, Bitbucket, SVN, SSH paths, and generic VCS URLs.
 """
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from packageurl import PackageURL
 from tldextract import TLDExtract
@@ -125,4 +125,28 @@ def vcs_url_to_purl(
         version=version,
         qualifiers={"vcs_url": vcs_url},
         subpath=subpath,
+    )
+
+
+def strip_userinfo(url: str) -> str:
+    """Return *url* with any ``user:password@`` userinfo removed from the netloc.
+
+    Credentials embedded in remote URLs would otherwise be persisted verbatim
+    to ``.dfetch_data.yaml`` (mitigates DFT-13) or shown in the output.
+    """
+    parsed = urlsplit(url)
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    host = parsed.hostname or ""
+    if not host and not parsed.netloc:
+        return url
+    if ":" in host:
+        # IPv6 literal: parsed.hostname strips the square brackets; restore them
+        # so the reconstructed netloc remains a valid ``[host]:port`` form.
+        host = f"[{host}]"
+    netloc = f"{host}:{port}" if isinstance(port, int) else host
+    return urlunsplit(
+        (parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)
     )

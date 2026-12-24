@@ -8,12 +8,14 @@ See :ref:`remove-a-project` for the full guide.
 """
 
 import argparse
+import os
 import shutil
 
 import dfetch.commands.command
 from dfetch.log import get_logger
 from dfetch.manifest.manifest import RequestedProjectNotFoundError
 from dfetch.project import create_super_project
+from dfetch.project.metadata import Metadata
 from dfetch.project.superproject import NoVcsSuperProject
 from dfetch.util.util import in_directory, safe_rm
 
@@ -77,5 +79,15 @@ class Remove(dfetch.commands.command.Command):
 
             # Only after successful persistence, perform filesystem deletions and logging
             for project, destination in projects_to_remove:
-                safe_rm(destination)
+                _remove_from_disk(destination)
                 logger.print_info_line(project, "removed")
+
+
+def _remove_from_disk(destination: str) -> None:
+    """Remove a project, and its metadata when that is stored next to it."""
+    is_directory = os.path.isdir(destination)
+    safe_rm(destination)
+
+    metadata_path = Metadata.single_file_path(destination)
+    if not is_directory and os.path.isfile(metadata_path):
+        safe_rm(metadata_path)

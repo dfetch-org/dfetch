@@ -10,6 +10,7 @@ import contextlib
 import glob
 import os
 import re
+import tempfile
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from pathlib import Path
 from dfetch.log import get_logger
 from dfetch.util.cmdline import SubprocessCommandError, run_on_cmdline
 from dfetch.util.license import is_license_file
+from dfetch.util.purl import strip_userinfo
 from dfetch.util.util import (
     glob_within_root,
     move_directory_contents,
@@ -68,7 +70,7 @@ def _gitlink_entries() -> list[tuple[str, str]]:
     """
     result = run_on_cmdline(logger, ["git", "ls-files", "-s", "-z"])
     entries = []
-    for entry in result.stdout.decode().split("\0"):
+    for entry in os.fsdecode(result.stdout).split("\0"):
         if not entry:
             continue
         meta, _, path = entry.partition("\t")
@@ -178,26 +180,33 @@ def get_submodule_urls(toplevel: str, origin_url: str) -> dict[str, str]:
         ["git", "config", "--file", toplevel + "/.gitmodules", "--get-regexp", "url"],
     )
     return {
-        str(match.group(1)): ensure_abs_url(origin_url, str(match.group(2)))
+        str(match.group(1)): ensure_abs_url(origin_url or toplevel, str(match.group(2)))
         for match in re.finditer(r"submodule\.(.*)\.url\s+(.*)", result.stdout.decode())
     }
 
 
 def ensure_abs_url(root_url: str, rel_url: str) -> str:
-    """Make sure the given url is an absolute url."""
-    if not rel_url.startswith("../"):
+    """Make sure the given url is an absolute url.
+
+    Follows git, which treats urls starting with ``./`` or ``../`` as relative
+    to the url of the superproject.
+    """
+    if not rel_url.startswith(("./", "../")):
         return rel_url
 
-    new_root_url = root_url.split("/")
-    new_rel_url = rel_url.split("/")
-    for elt in new_rel_url.copy():
-        if elt != "..":
-            break
+    base = root_url.rstrip("/")
+    is_path = root_url.startswith("/")
+    separator = "/"
+    while rel_url.startswith(("./", "../")):
+        step, _, rel_url = rel_url.partition("/")
+        if step == "..":
+            # Git gives a relative path when going above the root
+            is_path = is_path and bool(base)
+            # Also step over the ':' in scp-like urls, e.g. git@host:repo.git
+            separator = "/" if "/" in base or is_path else ":"
+            base = base.rpartition(separator)[0]
 
-        new_root_url.pop()
-        new_rel_url.pop(0)
-
-    return "/".join(new_root_url + new_rel_url)
+    return f"{base}{separator}{rel_url}" if base or is_path else rel_url
 
 
 # ---------------------------------------------------------------------------
@@ -293,21 +302,37 @@ def _apply_move(chosen: Path, repo_root: Path, remote: str) -> None:
     # recursively after checkout anyway.
     for name in (METADATA_DIR, GIT_MODULES_FILE):
         safe_rm(chosen / name, within=chosen)
-    try:
-        move_directory_contents(str(chosen), ".")
-    except FileNotFoundError:
-        logger.warning(
-            f"The 'src:' filter '{chosen}' didn't match any files from '{remote}'"
-        )
-        return
     parts = chosen.relative_to(repo_root).parts
-    if parts:
+    if not parts:
+        return
+    # Go through a staging directory: *chosen* can contain an entry that has the
+    # same name as its own top-level parent (e.g. ``src: pkg`` with ``pkg/pkg``).
+    with tempfile.TemporaryDirectory(prefix=".dfetch-", dir=repo_root) as staging:
         try:
-            safe_rm(repo_root / parts[0], within=repo_root)
+            move_directory_contents(str(chosen), staging)
         except FileNotFoundError:
-            logger.debug(
-                f"Nothing left to remove at '{repo_root / parts[0]}' after moving '{chosen}' for '{remote}'"
+            logger.warning(
+                f"The 'src:' filter '{chosen}' didn't match any files from '{remote}'"
             )
+            return
+        safe_rm(repo_root / parts[0], within=repo_root)
+        _clear_name_clashes(Path(staging), repo_root)
+        move_directory_contents(staging, str(repo_root))
+
+
+def _clear_name_clashes(staging: Path, repo_root: Path) -> None:
+    """Make sure every entry in *staging* can be moved into *repo_root*.
+
+    License files retained from the root of the repository win, just like they
+    do for svn and archive projects. Anything else makes place for the entry
+    that was explicitly asked for with ``src:``.
+    """
+    for entry in list(staging.iterdir()):
+        existing = repo_root / entry.name
+        if not os.path.lexists(existing):
+            continue
+        keep_existing = existing.is_file() and is_license_file(existing.name)
+        safe_rm(entry if keep_existing else existing, within=repo_root)
 
 
 def move_src_folder_up(remote: str, src: str) -> None:
@@ -317,6 +342,7 @@ def move_src_folder_up(remote: str, src: str) -> None:
         remote (str): Name of the root
         src (str): Src folder to move up
     """
+    remote = strip_userinfo(remote)
     if os.path.isabs(src):
         logger.warning(
             f"The 'src:' filter '{src}' is an absolute path; skipping for '{remote}'"

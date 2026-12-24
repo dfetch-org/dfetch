@@ -37,7 +37,7 @@ Feature: Basic patch journey
             new file mode 100644
             index 0000000..0ee3895
             --- /dev/null
-            +++ my-new-file.md
+            +++ b/my-new-file.md
             @@ -0,0 +1,1 @@
             +Some content
             """

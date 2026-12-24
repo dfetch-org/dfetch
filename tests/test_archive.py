@@ -704,3 +704,53 @@ def test_freeze_project_uses_on_disk_url_not_manifest_url():
         expected_hash = f"sha256:{_sha256_file(archive_a)}"
         assert project_entry.hash == expected_hash
         assert _sha256_file(archive_b) not in project_entry.hash
+
+
+# ---------------------------------------------------------------------------
+# ArchiveLocalRepo.extract - regressions
+# ---------------------------------------------------------------------------
+
+
+def _zip_file(path: pathlib.Path) -> pathlib.Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        script = zipfile.ZipInfo("pkg/run.sh")
+        script.external_attr = 0o100755 << 16
+        archive.writestr(script, "#!/bin/sh")
+        plain = zipfile.ZipInfo("pkg/readme.txt")
+        plain.external_attr = 0o100644 << 16
+        archive.writestr(plain, "hello" * 1000)
+    return path
+
+
+def _tar_file(path: pathlib.Path) -> pathlib.Path:
+    with tarfile.open(path, "w:gz") as archive:
+        member = tarfile.TarInfo("pkg/data")
+        content = os.urandom(5000)
+        member.size = len(content)
+        archive.addfile(member, io.BytesIO(content))
+    return path
+
+
+@pytest.mark.parametrize("name", ["a.zip", "a.tar.gz"])
+def test_extract_truncated_archive_is_a_runtime_error(tmp_path, name):
+    """An interrupted download is reported instead of crashing *Dfetch*."""
+    archive = tmp_path / name
+    (_zip_file if name.endswith(".zip") else _tar_file)(archive)
+    content = archive.read_bytes()
+    archive.write_bytes(content[: len(content) // 2])
+
+    with pytest.raises(RuntimeError):
+        ArchiveLocalRepo.extract(str(archive), str(tmp_path / "out"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no executable bit")
+def test_extract_zip_keeps_executable_bit(tmp_path):
+    """Scripts in a zip stay executable, just like for tar archives."""
+    archive = _zip_file(tmp_path / "a.zip")
+
+    (tmp_path / "out").mkdir()
+
+    ArchiveLocalRepo.extract(str(archive), str(tmp_path / "out"))
+
+    assert os.access(tmp_path / "out" / "run.sh", os.X_OK)
+    assert not (tmp_path / "out" / "readme.txt").stat().st_mode & 0o111

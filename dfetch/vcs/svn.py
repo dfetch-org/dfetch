@@ -1,5 +1,6 @@
 """Svn repository."""
 
+import configparser
 import contextlib
 import fnmatch
 import functools
@@ -112,6 +113,111 @@ def _self_and_ancestors(directory: str) -> Generator[str, None, None]:
         yield current
         current = posixpath.dirname(current)
     yield "."
+
+
+# Ignored by svn itself, unless configured otherwise by the user.
+_DEFAULT_IGNORES = [
+    "*.o",
+    "*.lo",
+    "*.la",
+    "*.al",
+    ".libs",
+    "*.so",
+    "*.so.[0-9]*",
+    "*.a",
+    "*.pyc",
+    "*.pyo",
+    "__pycache__",
+    "*.rej",
+    "*~",
+    "#*#",
+    ".#*",
+    ".*.swp",
+    ".DS_Store",
+    "[Tt]humbs.db",
+]
+
+
+def _configured_ignores() -> Sequence[str]:
+    """Get the patterns that svn ignores according to the configuration of the user."""
+    user_config = (
+        pathlib.Path(os.environ.get("APPDATA", ""), "Subversion", "config")
+        if os.name == "nt"
+        else pathlib.Path.home() / ".subversion" / "config"
+    )
+    try:
+        options = _read_svn_options(
+            "miscellany", [pathlib.Path("/etc/subversion/config"), user_config]
+        )
+    except (configparser.Error, UnicodeDecodeError) as exc:
+        logger.debug(f"Using the default ignores of svn: {exc}")
+        return _DEFAULT_IGNORES
+    if "global-ignores" not in options:
+        return _DEFAULT_IGNORES
+    try:
+        return _expand_option("global-ignores", options).split()
+    except ValueError as exc:
+        logger.debug(f"Ignoring nothing, like svn does: {exc}")
+        return []
+
+
+def _read_svn_options(section: str, paths: Sequence[pathlib.Path]) -> dict[str, str]:
+    """Get the options in *section*, later *paths* take precedence.
+
+    Like in svn the case of section names doesn't matter, and options that are
+    missing in *section* are taken from the section ``DEFAULT``, unless
+    *section* has no options at all.
+    """
+    config = configparser.ConfigParser(
+        strict=False, interpolation=None, default_section=""
+    )
+    for path in paths:
+        with contextlib.suppress(OSError):
+            config.read_string(
+                re.sub(
+                    r"^\[.+\]",
+                    lambda header: header[0].lower(),
+                    path.read_text(encoding="utf-8"),
+                    flags=re.MULTILINE,
+                ),
+                source=str(path),
+            )
+    if not config.has_section(section) or not config[section]:
+        return {}
+    defaults = dict(config["default"]) if config.has_section("default") else {}
+    return defaults | dict(config[section])
+
+
+def _expand_option(name: str, options: dict[str, str], *parents: str) -> str:
+    """Get option *name* with each ``%(other)s`` replaced by that option, if it exists.
+
+    Raises:
+        ValueError: If an option refers to itself, directly or through others.
+    """
+
+    def expand(reference: re.Match[str]) -> str:
+        other = reference[1].lower()
+        if other not in options:
+            return reference[0]
+        if other in (name, *parents):
+            raise ValueError(f"Option {other} refers to itself")
+        return _expand_option(other, options, name, *parents)
+
+    return re.sub(r"%\((.+?)\)s", expand, options[name])
+
+
+def _without_matches(names: list[str], patterns: Sequence[str]) -> list[str]:
+    """Leave out all *names* that match one of the *patterns*."""
+    return [
+        name
+        for name in names
+        if not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+    ]
+
+
+def _raise_unreadable(error: OSError) -> None:
+    """Report a directory that can't be read, :func:`os.walk` would skip it."""
+    raise RuntimeError(f"Cannot read untracked directory: {error}") from error
 
 
 def _match_auto_props_eol_style(props: str, filename: str) -> str | None:
@@ -291,23 +397,23 @@ class SvnRepo:
     def _inherited_auto_props(self, directory: str) -> str:
         """Get auto-props of the deepest existing versioned ancestor of *directory*."""
         with in_directory(self._path):
-            for candidate in _self_and_ancestors(directory):
-                if not os.path.isdir(candidate):
-                    continue
-                try:
-                    result = _run_svn_raw(
-                        [
-                            "propget",
-                            "svn:auto-props",
-                            "--show-inherited-props",
-                            candidate,
-                        ]
-                    )
-                except SshHostKeyError:
-                    raise
-                except (SubprocessCommandError, RuntimeError):
-                    continue
-                return decode_subprocess_output(result)
+            return SvnRepo._inherited_property("svn:auto-props", directory)
+
+    @staticmethod
+    def _inherited_property(name: str, directory: str, *options: str) -> str:
+        """Get a property of the deepest existing versioned ancestor of *directory*."""
+        for candidate in _self_and_ancestors(directory):
+            if not os.path.isdir(candidate):
+                continue
+            try:
+                result = _run_svn_raw(
+                    ["propget", name, "--show-inherited-props", *options, candidate]
+                )
+            except SshHostKeyError:
+                raise
+            except (SubprocessCommandError, RuntimeError):
+                continue
+            return decode_subprocess_output(result)
         return ""
 
     def externals(self) -> list[External]:
@@ -354,6 +460,17 @@ class SvnRepo:
         return (os.linesep * 2).join(entries)
 
     @staticmethod
+    def _split_externals_owner(entry: str) -> tuple[str, str]:
+        """Split ``<path> - <definitions>`` into the path and the definitions.
+
+        Only ``<path> -`` at the start of a line counts, as the definitions
+        themselves can contain a dash as well (``-r <rev>``).
+        """
+        owner_pattern = re.compile(r"^(.+?)[ \t]+-(?=\s|$)", re.MULTILINE)
+        owners = owner_pattern.findall(entry)
+        return (owners[-1] if owners else "", owner_pattern.sub("", entry))
+
+    @staticmethod
     def _parse_externals(
         output: str, repo_root: str, toplevel: str = ""
     ) -> list[External]:
@@ -365,18 +482,11 @@ class SvnRepo:
             toplevel: Local working-copy root to record in each External.
         """
         externals: list[External] = []
-        path_pattern = r"(.+?)\s+-"
         for entry in output.split(os.linesep * 2):
-            match: re.Match[str] | None = None
-            local_path: str = ""
-            for match in re.finditer(path_pattern, entry):
-                pass
-            if match:
-                local_path = match.group(1)
-                entry = re.sub(path_pattern, "", entry)
+            local_path, entry = SvnRepo._split_externals_owner(entry)
 
             for match in re.finditer(
-                r"-r\s+(\d+)\s+(\S+?)(?:@\d+)?\s+(\S+)|([^@\s-][^@\s]*)(?:@(\d+))?\s+([^\s]+)",
+                r"-r\s*(\d+)\s+(\S+?)(?:@\d+)?\s+(\S+)|([^@\s-][^@\s]*)(?:@(\d+))?\s+([^\s]+)",
                 entry,
             ):
                 if match.group(1):
@@ -482,15 +592,44 @@ class SvnRepo:
     @staticmethod
     def untracked_files(path: str, ignore: Sequence[str]) -> list[str]:
         """Get list of untracked files in the working copy."""
-        files = []
+        files: list[str] = []
         for line in _run_svn(["status", path]).splitlines():
             if line.startswith("?"):
-                file_path = line[1:].strip()
-                if not any(
-                    pathlib.Path(file_path).match(pattern) for pattern in ignore
-                ):
-                    files.append(file_path)
-        return files
+                files += SvnRepo._files_below(line[1:].strip())
+        return [
+            file_path
+            for file_path in files
+            if not any(pathlib.Path(file_path).match(pattern) for pattern in ignore)
+        ]
+
+    @staticmethod
+    def _files_below(path: str) -> list[str]:
+        """List what svn would add for untracked *path*; svn only reports the top."""
+        if os.path.islink(path) or not os.path.isdir(path):
+            return [path]
+
+        ignored = SvnRepo._global_ignores(os.path.dirname(path))
+        found: list[str] = []
+        for root, directories, files in os.walk(path, onerror=_raise_unreadable):
+            directories[:] = _without_matches(directories, ignored)
+            links = [
+                name for name in directories if os.path.islink(os.path.join(root, name))
+            ]
+            found += [
+                os.path.join(root, name)
+                for name in links + _without_matches(files, ignored)
+            ]
+        return sorted(found)
+
+    @staticmethod
+    def _global_ignores(directory: str) -> list[str]:
+        """Get the patterns that svn ignores in any directory below *directory*."""
+        props = SvnRepo._inherited_property(
+            "svn:global-ignores", pathlib.PurePath(directory).as_posix(), "--verbose"
+        )
+        # Only the lines with a value are indented this much
+        values = re.findall(r"(?m)^ {4}(.*)$", props)
+        return [*_configured_ignores(), *filter(None, map(str.strip, values))]
 
     @staticmethod
     def export(url: str, rev: str = "", dst: str = ".", native_eol: str = "") -> None:

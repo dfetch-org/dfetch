@@ -2,39 +2,14 @@
 
 import datetime
 import os
-from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from typing_extensions import TypedDict
 
 from dfetch.manifest.project import ProjectEntry
 from dfetch.manifest.version import Version
+from dfetch.util.purl import strip_userinfo
 from dfetch.util.util import always_str_list, str_if_possible
-
-
-def _strip_userinfo(url: str) -> str:
-    """Return *url* with any ``user:password@`` userinfo removed from the netloc.
-
-    Credentials embedded in remote URLs would otherwise be persisted verbatim
-    to ``.dfetch_data.yaml`` (mitigates DFT-13).
-    """
-    parsed = urlsplit(url)
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-    host = parsed.hostname or ""
-    if not host and not parsed.netloc:
-        return url
-    if ":" in host:
-        # IPv6 literal: parsed.hostname strips the square brackets; restore them
-        # so the reconstructed netloc remains a valid ``[host]:port`` form.
-        host = f"[{host}]"
-    netloc = f"{host}:{port}" if isinstance(port, int) else host
-    return urlunsplit(
-        (parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)
-    )
-
 
 DONT_EDIT_WARNING = """\
 # This is a generated file by dfetch. Don't edit this, but edit the manifest.
@@ -203,10 +178,13 @@ class Metadata:
         if os.path.isdir(self._destination):
             return os.path.realpath(os.path.join(self._destination, self.FILENAME))
 
-        filename = f"{self.BASENAME}-{os.path.basename(self._destination)}.{self.EXT}"
-        return os.path.realpath(
-            os.path.join(os.path.dirname(self._destination), filename)
-        )
+        return os.path.realpath(self.single_file_path(self._destination))
+
+    @classmethod
+    def single_file_path(cls, destination: str) -> str:
+        """Path to the metadata, next to *destination*, of a project that is one file."""
+        filename = f"{cls.BASENAME}-{os.path.basename(destination)}.{cls.EXT}"
+        return os.path.join(os.path.dirname(destination), filename)
 
     def __eq__(self, other: object) -> bool:
         """Check if other object is the same."""
@@ -228,7 +206,7 @@ class Metadata:
         """Dump metadata file to correct path."""
         metadata: dict[str, dict[str, str | list[str] | list[Dependency]]] = {
             "dfetch": {
-                "remote_url": _strip_userinfo(self.remote_url),
+                "remote_url": strip_userinfo(self.remote_url),
                 "branch": self._version.branch,
                 "revision": self._version.revision,
                 "last_fetch": self.last_fetch_string(),
@@ -244,7 +222,7 @@ class Metadata:
                     branch=dep["branch"],
                     tag=dep["tag"],
                     revision=dep["revision"],
-                    remote_url=_strip_userinfo(dep["remote_url"]),
+                    remote_url=strip_userinfo(dep["remote_url"]),
                     destination=dep["destination"],
                     source_type=dep["source_type"],
                 )

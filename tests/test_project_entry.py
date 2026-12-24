@@ -7,6 +7,7 @@ import pytest
 
 from dfetch.manifest.project import ProjectEntry
 from dfetch.manifest.remote import Remote
+from dfetch.manifest.version import Version
 
 
 def test_projectentry_name():
@@ -92,3 +93,34 @@ def test_remote_url_ssh_base_with_path_prefix_uses_slash_separator():
     entry = ProjectEntry({"name": "myrepo", "repo-path": "repo.git"})
     entry.set_remote(Remote({"name": "corp", "url-base": "git@host:org"}))
     assert entry.remote_url == "git@host:org/repo.git"
+
+
+@pytest.mark.parametrize(
+    "remote_url, url",
+    [
+        ("https://host/foo", "https://host/foobar/repo"),
+        ("ssh://git@host", "ssh://git@host:2222/repo"),
+    ],
+)
+def test_remote_only_matches_complete_path_components(remote_url, url):
+    """A remote that merely starts with the same characters is not the remote."""
+    entry = ProjectEntry({"name": "SomeProject", "url": url})
+    entry.set_remote(Remote({"name": "origin", "url-base": remote_url}))
+
+    assert entry.remote_url == url
+
+
+def test_remote_with_absolute_local_path():
+    """The leading slash of a local path is kept."""
+    entry = ProjectEntry({"name": "SomeProject", "repo-path": "repo"})
+    entry.set_remote(Remote({"name": "origin", "url-base": "/srv/git/"}))
+
+    assert entry.remote_url == "/srv/git/repo"
+
+
+def test_setting_version_replaces_tag():
+    """A tag takes precedence, so it can't stay when setting another version."""
+    entry = ProjectEntry({"name": "SomeProject", "url": "u", "tag": "v1"})
+    entry.version = Version(branch="main", revision="123")
+
+    assert entry.version == Version(branch="main", revision="123")

@@ -2,15 +2,22 @@
 
 import os
 import pathlib
+import tempfile
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 
 from dfetch.log import get_logger
 from dfetch.manifest.project import ProjectEntry, plaintext_warning
 from dfetch.manifest.version import Version
 from dfetch.project.abstract_check_reporter import AbstractCheckReporter
 from dfetch.project.metadata import Dependency, InvalidMetadataError, Metadata
-from dfetch.util.util import hash_directory, safe_rm
+from dfetch.util.util import (
+    check_no_path_traversal,
+    hash_directory,
+    legacy_hash_directory,
+    safe_rm,
+)
 from dfetch.util.versions import latest_tag_from_list
 from dfetch.vcs.patch import Patch
 
@@ -137,14 +144,13 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
             )
             return
 
-        if os.path.exists(self.local_path):
-            logger.debug(f"Clearing destination {self.local_path}")
-            safe_rm(self.local_path)
-
-        with logger.status(
-            self.__project.name,
-            f"Fetching {to_fetch}",
-            enabled=self._show_animations,
+        with (
+            self._destination_replaced(),
+            logger.status(
+                self.__project.name,
+                f"Fetching {to_fetch}",
+                enabled=self._show_animations,
+            ),
         ):
             if warning := plaintext_warning(self.__project.remote_url):
                 logger.print_warning_line(self.__project.name, warning)
@@ -171,6 +177,60 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
 
         logger.debug(f"Writing repo metadata to: {self.__metadata.path}")
         self.__metadata.dump()
+
+    @contextmanager
+    def _destination_replaced(self) -> Generator[None, None, None]:
+        """Clear the destination, but bring it back if the enclosed fetch fails."""
+        backup_dir = self._set_destination_aside()
+        try:
+            yield
+        except BaseException:
+            self._restore_destination(backup_dir)
+            raise
+        if backup_dir:
+            self._remove_backup(backup_dir)
+
+    def _remove_backup(self, backup_dir: str) -> None:
+        """Remove the previous files, failing to do so is no reason to stop."""
+        try:
+            safe_rm(backup_dir)
+        except (OSError, RuntimeError) as exc:
+            logger.print_warning_line(
+                self.__project.name, f"could not remove {backup_dir}: {exc}"
+            )
+
+    def _restore_destination(self, backup_dir: str) -> None:
+        """Move the destination back, the backup is kept if that isn't possible."""
+        destination = pathlib.Path(self.local_path)
+        try:
+            safe_rm(destination)
+            if backup_dir:
+                os.replace(pathlib.Path(backup_dir, destination.name), destination)
+                os.rmdir(backup_dir)
+        except (OSError, RuntimeError) as exc:
+            # Only warn, so the reason that the fetch failed is still reported
+            location = f", the previous files are in {backup_dir}" if backup_dir else ""
+            logger.print_warning_line(
+                self.__project.name,
+                f"could not restore {self.local_path}{location}: {exc}",
+            )
+
+    def _set_destination_aside(self) -> str:
+        """Move an existing destination to a new directory next to it and return that."""
+        destination = pathlib.Path(self.local_path)
+        if not os.path.lexists(destination):
+            return ""
+        check_no_path_traversal(destination.parent, os.getcwd())
+        logger.debug(f"Clearing destination {self.local_path}")
+        backup_dir = tempfile.mkdtemp(prefix=".dfetch-", dir=destination.parent)
+        try:
+            os.replace(destination, os.path.join(backup_dir, destination.name))
+        except PermissionError as exc:
+            os.rmdir(backup_dir)
+            raise RuntimeError(
+                f"File or directory in use, cannot replace {self.local_path}"
+            ) from exc
+        return backup_dir
 
     def _destination_eol_hint(
         self, callback: Callable[[Sequence[str]], dict[str, str]] | None
@@ -382,7 +442,10 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
         Returns:
             Version: Could be None of no on disk version
         """
-        if not os.path.exists(self.__metadata.path):
+        # Metadata of a single file is stored next to it, so it can outlive the file
+        if not os.path.exists(self.__metadata.path) or not os.path.exists(
+            self.local_path
+        ):
             return None
 
         try:
@@ -457,11 +520,13 @@ class SubProject(ABC):  # pylint: disable=too-many-public-methods
         """
         logger.debug(f"Checking if there were local changes in {self.local_path}")
         on_disk_hash = self._on_disk_hash()
+        if not on_disk_hash or not os.path.exists(self.local_path):
+            return False
 
-        return bool(on_disk_hash) and on_disk_hash != hash_directory(
-            self.local_path,
-            skiplist=[self.__metadata.FILENAME] + list(files_to_ignore),
-        )
+        skiplist = [self.__metadata.FILENAME] + list(files_to_ignore)
+        if on_disk_hash == hash_directory(self.local_path, skiplist=skiplist):
+            return False
+        return on_disk_hash != legacy_hash_directory(self.local_path, skiplist)
 
     @abstractmethod
     def _fetch_impl(

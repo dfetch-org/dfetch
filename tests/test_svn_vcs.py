@@ -1,10 +1,12 @@
 """Unit tests for SvnRepo.export() argument safety."""
 
+import os
 from unittest.mock import patch
 
 import pytest
 
-from dfetch.vcs.svn import SvnRepo, _match_auto_props_eol_style
+from dfetch.vcs.svn import SvnRemote, SvnRepo, _match_auto_props_eol_style
+from tests.workspace import requires_svn, sh, svn_repo
 
 
 def test_export_with_revision_passes_correct_args():
@@ -156,3 +158,91 @@ def test_export_rejects_non_digit_revision():
         with pytest.raises(ValueError):
             SvnRepo.export("svn://example.com/repo", rev="--revision 12345")
         mock_run.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_externals_with_multiple_revisions():
+    """The dash in ``-r <rev>`` isn't mistaken for the ``<path> -`` separator."""
+    output = os.linesep.join(
+        ["ext - -r 2 ^/tags/v1/b one", "-r 3 ^/trunk/b two", "-r4 ^/trunk/c three"]
+    )
+
+    externals = SvnRepo._parse_externals(output, "file:///repo", "/top")
+
+    assert [(ext.path, ext.revision) for ext in externals] == [
+        ("ext/one", "2"),
+        ("ext/two", "3"),
+        ("ext/three", "4"),
+    ]
+
+
+@requires_svn
+def test_browse_tag(tmp_path):
+    """``trunk`` and ``branches`` don't have a directory with the name of the tag."""
+    url = svn_repo(tmp_path / "repo", {"a": "1"})
+    sh("svn", "copy", "-m", "Tag", f"{url}/trunk", f"{url}/tags/v1")
+
+    with SvnRemote(url).browse_tree("v1") as ls:
+        assert ls("") == [("a", False)]
+
+
+@pytest.fixture(name="svn_config")
+def _svn_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    name = "Subversion" if os.name == "nt" else ".subversion"
+    (tmp_path / name).mkdir()
+    return tmp_path / name / "config"
+
+
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ("", True),
+        ("[miscellany]\n# global-ignores = x\n", True),
+        ("[miscellany]\nglobal-ignores =\n", False),
+        ("[miscellany]\nglobal-ignores = *.x\n  *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(a)s\na = %(b)s\nb = *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(a)s\n[DEFAULT]\na = *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(unknown)s 100% *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(a)s *.x %(a)s\na = *.o\n", True),
+        ("[miscellany]\nglobal-ignores = %(global-ignores)s *.o\n", False),
+        ("[miscellany]\nglobal-ignores = *.o %(a)s\na = %(b)s\nb = %(a)s\n", False),
+        ("[miscellany]\nglobal-ignores = *.o\n[Miscellany]\nglobal-ignores =\n", False),
+        (
+            (
+                "[miscellany]\nglobal-ignores = *.o\n[Miscellany]\nglobal-ignores = *.o\n"
+                "[miscellany]\nglobal-ignores =\n"
+            ),
+            False,
+        ),
+        ("[DEFAULT]\nglobal-ignores = *.c\n", True),
+        ("[DEFAULT]\nglobal-ignores = *.c\n[miscellany]\n", True),
+        ("[DEFAULT]\nglobal-ignores = *.c\n[miscellany]\na = b\n", False),
+        ("this is no valid configuration", True),
+    ],
+)
+def test_default_ignores_can_be_configured(svn_config, config, expected):
+    """The configuration of the user replaces the defaults of svn."""
+    svn_config.write_text(config)
+
+    with patch.object(SvnRepo, "_inherited_property", return_value=""):
+        assert ("*.o" in SvnRepo._global_ignores("lib")) == expected
+
+
+@requires_svn
+def test_inherited_ignores_are_read_exactly(tmp_path, monkeypatch):
+    """Each line of the property is a pattern, on any level above the directory."""
+    working_copy = tmp_path / "wc"
+    sh("svn", "checkout", svn_repo(tmp_path / "remote", {"lib/a": "1"}), working_copy)
+    monkeypatch.chdir(working_copy)
+    for directory, patterns in ((".", "a - b\ncache data\n"), ("trunk/lib", "*.gen")):
+        sh("svn", "propset", "svn:global-ignores", patterns, directory)
+
+    ignores = SvnRepo._global_ignores("trunk/lib")
+
+    assert sorted(ignores[-3:]) == ["*.gen", "a - b", "cache data"]

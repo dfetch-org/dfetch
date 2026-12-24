@@ -24,7 +24,6 @@ import dfetch.commands.update
 import dfetch.commands.update_patch
 import dfetch.commands.validate
 import dfetch.log
-import dfetch.util.cmdline
 from dfetch.log import DLogger
 
 
@@ -87,9 +86,6 @@ def run(argv: Sequence[str], console: Console | None = None) -> None:
     except (RuntimeError, TypeError) as exc:
         for msg in exc.args:
             logger.error(msg, stack_info=False)
-        raise DfetchFatalException from exc
-    except dfetch.util.cmdline.SubprocessCommandError as exc:
-        logger.error(exc.message)
         raise DfetchFatalException from exc
 
 

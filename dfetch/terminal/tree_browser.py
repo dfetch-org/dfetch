@@ -7,7 +7,8 @@ any :data:`~dfetch.terminal.LsFunction`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
 from dfetch.terminal.ansi import BOLD, DIM, GREEN, RESET, VIEWPORT
 from dfetch.terminal.keys import read_key
@@ -25,7 +26,8 @@ class TreeNode:
     depth: int = 0
     expanded: bool = False
     selected: bool = False
-    children_loaded: bool = False
+    #: Descendants that were loaded, but are now out of view as this is collapsed.
+    collapsed_nodes: list[TreeNode] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,10 @@ class TreeBrowser:
     def _expand(self, idx: int) -> None:
         """Expand the directory node at *idx*, loading children if needed."""
         node = self._nodes[idx]
-        if not node.children_loaded:
+        if node.collapsed_nodes:
+            self._nodes[idx + 1 : idx + 1] = node.collapsed_nodes
+            node.collapsed_nodes = []
+        else:
             children = [
                 TreeNode(
                     name=entry.display,
@@ -101,26 +106,28 @@ class TreeBrowser:
                 for entry in self._ls_function(node.path)
             ]
             self._nodes[idx + 1 : idx + 1] = children
-            node.children_loaded = True
         node.expanded = True
 
     def _collapse(self, idx: int) -> None:
-        """Collapse the directory node at *idx* and remove all descendants."""
+        """Collapse the directory node at *idx*, remembering its descendants."""
         parent_depth = self._nodes[idx].depth
         end = idx + 1
         while end < len(self._nodes) and self._nodes[end].depth > parent_depth:
             end += 1
+        self._nodes[idx].collapsed_nodes = self._nodes[idx + 1 : end]
         del self._nodes[idx + 1 : end]
         self._nodes[idx].expanded = False
-        self._nodes[idx].children_loaded = False
 
     def _cascade_selection(self, parent_idx: int, selected: bool) -> None:
         """Set *selected* on all loaded descendants of *parent_idx*."""
+        for node in with_collapsed(self._nodes[parent_idx].collapsed_nodes):
+            node.selected = selected
         parent_depth = self._nodes[parent_idx].depth
         for i in range(parent_idx + 1, len(self._nodes)):
             if self._nodes[i].depth <= parent_depth:
                 break
-            self._nodes[i].selected = selected
+            for node in with_collapsed([self._nodes[i]]):
+                node.selected = selected
 
     # ------------------------------------------------------------------
     # Rendering
@@ -212,7 +219,7 @@ class TreeBrowser:
         """Confirm selection (multi), pick node (dirs_selectable), expand/collapse, or pick leaf."""
         node = self._nodes[self._idx]
         if self._config.multi:
-            return [item.path for item in self._nodes if item.selected]
+            return [item.path for item in with_collapsed(self._nodes) if item.selected]
         if node.is_dir:
             if self._config.dirs_selectable:
                 return [node.path]
@@ -326,6 +333,13 @@ def tree_single_pick(
 # ---------------------------------------------------------------------------
 
 
+def with_collapsed(nodes: list[TreeNode]) -> Iterator[TreeNode]:
+    """Iterate over *nodes* including the ones hidden in collapsed directories."""
+    for node in nodes:
+        yield node
+        yield from with_collapsed(node.collapsed_nodes)
+
+
 def all_descendants_deselected(nodes: list[TreeNode], parent_idx: int) -> bool:
     """Return True if every loaded descendant of *parent_idx* is deselected."""
     parent_depth = nodes[parent_idx].depth
@@ -352,6 +366,7 @@ def deselected_paths(nodes: list[TreeNode]) -> list[str]:
     """
     paths: list[str] = []
     dirs: set[str] = set()
+    nodes = list(with_collapsed(nodes))
 
     for i, node in enumerate(nodes):
         if node.selected:
@@ -359,7 +374,8 @@ def deselected_paths(nodes: list[TreeNode]) -> list[str]:
         if _is_covered_by_dir(node.path, dirs):
             continue
         if node.is_dir and (
-            not node.children_loaded or all_descendants_deselected(nodes, i)
+            not (node.expanded or node.collapsed_nodes)
+            or all_descendants_deselected(nodes, i)
         ):
             paths.append(node.path)
             dirs.add(node.path)

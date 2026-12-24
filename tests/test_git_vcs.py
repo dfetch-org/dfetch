@@ -18,6 +18,7 @@ from dfetch.vcs.git import (
     _build_git_ssh_command,
 )
 from dfetch.vcs.git_types import CheckoutOptions
+from tests.workspace import git_commit, git_setting, sh, write_files
 
 # ---------------------------------------------------------------------------
 # unique_parent_dirs  (dfetch.util.util)
@@ -461,3 +462,52 @@ def test_eol_attributes_no_paths_skips_git_call(tmp_path):
     with patch("dfetch.vcs.git.run_on_cmdline") as mock_run:
         assert GitLocalRepo(tmp_path).eol_attributes([]) == {}
     mock_run.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+def test_find_branch_containing_sha_with_multiple_branches(tmp_path):
+    """A single branch name is returned, also if several branches have the commit."""
+    repo = git_commit(tmp_path / "repo", {"a": "1"})
+    sha = sh("git", "rev-parse", "HEAD", cwd=repo).strip()
+    # Git lists the checked out "main" first, with a "*" in front of it
+    sh("git", "branch", "other", cwd=repo)
+    sh("git", "branch", "zeta", cwd=repo)
+
+    found = GitLocalRepo(str(repo)).find_branch_containing_sha(sha)
+
+    assert found in ("main", "other", "zeta")
+
+
+def test_non_ascii_untracked_and_ignored_files(tmp_path, monkeypatch):
+    """Git quotes such names unless told otherwise."""
+    repo = git_commit(tmp_path / "repo", {".gitignore": "*.o\n"})
+    write_files(repo, {"café.txt": "1", "café.o": "2"})
+    monkeypatch.chdir(repo)
+
+    assert GitLocalRepo(str(repo)).ignored_files() == ["café.o"]
+    assert GitLocalRepo(str(repo)).untracked_files_patch().files == ["café.txt"]
+
+
+def test_branch_is_found_with_columns_configured(tmp_path, monkeypatch):
+    """Git could list several branches on one line."""
+    repo = git_commit(tmp_path / "repo", {"a": "1"})
+    sha = sh("git", "rev-parse", "HEAD", cwd=repo).strip()
+    sh("git", "branch", "other", cwd=repo)
+    git_setting(monkeypatch, "column.ui=always")
+
+    assert GitLocalRepo(str(repo)).find_branch_containing_sha(sha) == "main"
+
+
+def test_untracked_files_are_changes_if_git_hides_them(tmp_path, monkeypatch):
+    """Files are at risk of being overwritten, also if ``git status`` is silent."""
+    repo = git_commit(tmp_path / "repo", {"a": "1"})
+    git_setting(monkeypatch, "status.showUntrackedFiles=no")
+    assert not GitLocalRepo(str(repo)).any_changes_or_untracked()
+
+    write_files(repo, {"new": "1"})
+
+    assert GitLocalRepo(str(repo)).any_changes_or_untracked()

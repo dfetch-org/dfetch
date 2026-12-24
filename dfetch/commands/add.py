@@ -15,7 +15,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import os
+import unicodedata
 from collections.abc import Generator
+from pathlib import Path
 
 from rich.prompt import Confirm, Prompt
 
@@ -41,6 +44,7 @@ from dfetch.terminal.tree_browser import (
     run_tree_browser,
     tree_pick_from_names,
     tree_single_pick,
+    with_collapsed,
 )
 from dfetch.util.purl import vcs_url_to_purl
 from dfetch.util.versions import (
@@ -58,7 +62,6 @@ class _AddContext:
 
     url: str
     default_name: str
-    default_dst: str
     default_branch: str
     subproject: SubProject
     remote_to_use: Remote | None
@@ -74,6 +77,14 @@ class _Overrides:
     version: str | None = None
     src: str | None = None
     ignore: list[str] | None = None
+
+
+def _printable(name: str) -> str:
+    """Escape characters in *name* that could control the terminal."""
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in name
+    )
 
 
 @contextlib.contextmanager
@@ -92,7 +103,7 @@ def browse_tree(subproject: SubProject, version: str = "") -> Generator[LsFuncti
 
             def ls(path: str = "") -> list[Entry]:
                 entries = [
-                    Entry(display=name, has_children=is_dir)
+                    Entry(display=_printable(name), has_children=is_dir, value=name)
                     for name, is_dir in vcs_ls(path)
                 ]
                 if not path:
@@ -203,7 +214,6 @@ class Add(dfetch.commands.command.Command):
         ctx = _AddContext(
             url=remote_url,
             default_name=probe_entry.name,
-            default_dst=superproject.manifest.guess_destination(probe_entry.name),
             default_branch=subproject.get_default_branch(),
             subproject=subproject,
             remote_to_use=remote_to_use,
@@ -233,6 +243,8 @@ class Add(dfetch.commands.command.Command):
             logger.info(
                 "  [bold bright_yellow]> Aborting add of project[/bold bright_yellow]"
             )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -279,23 +291,21 @@ def _non_interactive_entry(ctx: _AddContext, overrides: _Overrides) -> ProjectEn
     if overrides.version:
         branches = ctx.subproject.list_of_branches()
         tags = ctx.subproject.list_of_tags()
-        choices: list[Version] = [
-            *[
-                Version(branch=b)
-                for b in prioritise_default(branches, ctx.default_branch)
-            ],
-            *[Version(tag=t) for t in sort_tags_newest_first(tags)],
-        ]
-        version = _resolve_raw_version(overrides.version, choices) or Version(
-            branch=ctx.default_branch
+        version = _version_from_override(
+            overrides.version, ctx.default_branch, branches, tags
         )
     else:
         version = Version(branch=ctx.default_branch)
+    if overrides.name:
+        _validate_given_name(overrides.name, ctx.manifest)
     existing_names = {p.name for p in ctx.manifest.projects}
+    name = overrides.name or _unique_name(ctx.default_name, existing_names)
+    dst = overrides.dst or ctx.manifest.guess_destination(name)
+    _validate_destination(dst or name, ctx.manifest)
     return _build_entry(
-        name=overrides.name or _unique_name(ctx.default_name, existing_names),
+        name=name,
         remote_url=ctx.url,
-        dst=overrides.dst or ctx.default_dst,
+        dst=dst,
         version=version,
         src=overrides.src or "",
         ignore=overrides.ignore or [],
@@ -387,25 +397,18 @@ def _interactive_flow(ctx: _AddContext, overrides: _Overrides) -> ProjectEntry:
     _show_url_fields(name, ctx.url, ctx.default_branch, ctx.remote_to_use)
 
     if overrides.dst is not None:
-        Manifest.validate_destination(overrides.dst)
+        _validate_destination(overrides.dst, ctx.manifest)
         dst = overrides.dst
     else:
-        dst = _ask_dst(name, ctx.default_dst)
+        dst = _ask_dst(name, ctx.manifest)
     if dst != name:
         logger.print_yaml_field("dst", dst)
 
     branches = ctx.subproject.list_of_branches()
     tags = ctx.subproject.list_of_tags()
     if overrides.version is not None:
-        choices: list[Version] = [
-            *[
-                Version(branch=b)
-                for b in prioritise_default(branches, ctx.default_branch)
-            ],
-            *[Version(tag=t) for t in sort_tags_newest_first(tags)],
-        ]
-        version = _resolve_raw_version(overrides.version, choices) or Version(
-            branch=ctx.default_branch
+        version = _version_from_override(
+            overrides.version, ctx.default_branch, branches, tags
         )
     else:
         version = _ask_version(ctx.default_branch, branches, tags)
@@ -459,20 +462,63 @@ def _ask_name(default: str, manifest: Manifest) -> str:
         return name
 
 
-def _ask_dst(name: str, default: str) -> str:
-    """Prompt for the destination path, re-asking on path-traversal attempts."""
-    suggested = default or name
+def _validate_given_name(name: str, manifest: Manifest) -> None:
+    """Raise ValueError if *name* would make *manifest* invalid.
+
+    Other special characters are fine, these are quoted when writing the manifest.
+    """
+    if any(unicodedata.category(char) == "Cc" for char in name):
+        raise ValueError(f"Name {name!r} contains control characters.")
+    if name in {project.name for project in manifest.projects}:
+        raise ValueError(f"Project with name '{name}' already exists in manifest!")
+
+
+def _validate_destination(dst: str, manifest: Manifest) -> None:
+    """Raise ValueError if *dst* is not usable for a new project in *manifest*."""
+    Manifest.validate_destination(dst)
+    wanted = Path(os.path.normpath(dst))
+    for project in manifest.projects:
+        existing = Path(os.path.normpath(project.destination))
+        if wanted.is_relative_to(existing) or existing.is_relative_to(wanted):
+            raise ValueError(
+                f"Destination '{dst}' overlaps with '{project.destination}' of project "
+                f"'{project.name}'. Updating one would replace files of the other, "
+                "choose a destination that isn't inside or around it."
+            )
+
+
+def _ask_dst(name: str, manifest: Manifest) -> str:
+    """Prompt for the destination path, re-asking when it can't be used."""
+    suggested = manifest.guess_destination(name) or name
     while True:
         dst = terminal.prompt("Destination", suggested)
         if not dst:
             dst = name  # fall back to project name
         try:
-            Manifest.validate_destination(dst)
+            _validate_destination(dst, manifest)
         except ValueError as exc:
             logger.warning(str(exc))
             continue
         terminal.erase_last_line()
         return dst
+
+
+def _version_choices(
+    default_branch: str, branches: list[str], tags: list[str]
+) -> list[Version]:
+    """List all versions to choose from: default branch first, then branches and tags."""
+    return [
+        *[Version(branch=b) for b in prioritise_default(branches, default_branch)],
+        *[Version(tag=t) for t in sort_tags_newest_first(tags)],
+    ]
+
+
+def _version_from_override(
+    raw: str, default_branch: str, branches: list[str], tags: list[str]
+) -> Version:
+    """Determine the version that was explicitly given on the command line."""
+    choices = _version_choices(default_branch, branches, tags)
+    return _resolve_raw_version(raw, choices) or Version(branch=default_branch)
 
 
 def _ask_version(
@@ -485,10 +531,7 @@ def _ask_version(
     In a TTY shows a hierarchical tree browser (names split on '/').
     Outside a TTY (CI, pipe, tests) falls back to a numbered text menu.
     """
-    choices: list[Version] = [
-        *[Version(branch=b) for b in prioritise_default(branches, default_branch)],
-        *[Version(tag=t) for t in sort_tags_newest_first(tags)],
-    ]
+    choices = _version_choices(default_branch, branches, tags)
 
     if terminal.is_tty() and choices:
         return _ask_version_tree(default_branch, choices)
@@ -517,8 +560,8 @@ def _ask_src(ls_function: LsFunction) -> str:
 
 
 def _should_proceed_with_ignore(nodes: list[TreeNode]) -> bool:
-    """Warn and confirm when every visible node has been deselected."""
-    if any(n.selected for n in nodes):
+    """Warn and confirm when every node has been deselected."""
+    if any(node.selected for node in with_collapsed(nodes)):
         return True
     logger.warning(
         "You have deselected everything. This will ignore all files in the project."

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 
-class SubprocessCommandError(Exception):
+class SubprocessCommandError(RuntimeError):
     """Error raised when a subprocess fails.
 
     Whenever a subprocess is executed something can happen. This exception

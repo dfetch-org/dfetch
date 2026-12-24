@@ -4,6 +4,8 @@
 # flake8: noqa
 
 import difflib
+import os
+import sys
 import tempfile
 import textwrap
 from pathlib import Path
@@ -18,6 +20,7 @@ from dfetch.vcs.patch import (
     PatchType,
     _reverse_patch,
 )
+from tests.workspace import git_commit, sh, write_files
 
 
 def _normalize(patch: str) -> str:
@@ -39,7 +42,7 @@ def test_create_git_patch_for_new_file(tmp_path):
             "new file mode 100644",
             "index 0000000..8029fa5",
             "--- /dev/null",
-            f"+++ {test_file}",
+            f"+++ b/{test_file}",
             "@@ -0,0 +1,3 @@",
             "+Hello World",
             "+",
@@ -353,3 +356,153 @@ def test_patch_prefix_new_file(tmp_path):
     )
 
     assert prefixed_patch.dump() == expected_patch
+
+
+# ---------------------------------------------------------------------------
+# Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_patch_from_missing_file():
+    """A patch in the manifest that doesn't exist is reported to the user."""
+    with pytest.raises(RuntimeError, match="not found"):
+        Patch.from_file("does-not-exist.patch")
+
+
+@pytest.mark.parametrize("content", [b"new\n", b"crlf\r\nfile\r\n", b"\xe9t\xe9\n"])
+def test_new_file_patch_is_accepted_by_git(tmp_path, monkeypatch, content):
+    """Git recreates exactly the same file from the patch."""
+    target = tmp_path / "target"
+    git_commit(target, {"existing": "1"})
+    write_files(tmp_path / "source", {"new.txt": content})
+    monkeypatch.chdir(tmp_path / "source")
+
+    new_file = Patch.for_new_files(["new.txt"], PatchType.GIT)
+    (tmp_path / "x.patch").write_text(
+        new_file.dump(), encoding="utf-8", errors="surrogateescape", newline=""
+    )
+    sh("git", "apply", "--whitespace=nowarn", tmp_path / "x.patch", cwd=target)
+
+    assert (target / "new.txt").read_bytes() == content
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no executable bit")
+def test_new_file_that_is_not_utf8_keeps_its_mode(tmp_path, monkeypatch):
+    """A script is still executable after applying the patch."""
+    write_files(tmp_path / "source", {"run.sh": b"# \xe9\n"})
+    (tmp_path / "source" / "run.sh").chmod(0o755)
+    (tmp_path / "target").mkdir()
+    monkeypatch.chdir(tmp_path / "source")
+
+    new_file = Patch.for_new_files(["run.sh"], PatchType.GIT)
+    new_file.apply(root=str(tmp_path / "target"))
+
+    assert os.access(tmp_path / "target" / "run.sh", os.X_OK)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Needs any byte in file names")
+def test_prefix_keeps_file_names_that_are_not_utf8(tmp_path, monkeypatch):
+    """Git needs the same name in all headers of a file."""
+    name = os.fsdecode(b"\xff.txt")
+    write_files(tmp_path, {name: "1\n"})
+    monkeypatch.chdir(tmp_path)
+
+    patch = Patch.for_new_files([name], PatchType.GIT).add_prefix("src").dump()
+
+    assert f"diff --git a/src/{name} b/src/{name}\n" in patch
+    assert f"+++ b/src/{name}\n" in patch
+
+
+def _patch_with_new_file(tmp_path, monkeypatch, name, content):
+    write_files(tmp_path / "source", {name: content})
+    (tmp_path / "target").mkdir()
+    monkeypatch.chdir(tmp_path / "source")
+    return Patch.for_new_files([name], PatchType.GIT)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Needs any byte in file names")
+def test_new_file_with_name_that_is_not_utf8_is_applied(tmp_path, monkeypatch):
+    """The content can be UTF-8 while the name isn't."""
+    name = os.fsdecode(b"\xff.txt")
+    new_file = _patch_with_new_file(tmp_path, monkeypatch, name, "1\n")
+
+    new_file.apply(root=str(tmp_path / "target"))
+
+    assert (tmp_path / "target" / name).read_text() == "1\n"
+
+
+def test_new_file_that_is_not_utf8_does_not_replace_another(tmp_path, monkeypatch):
+    """Upstream can add a file with the same name in a newer version."""
+    new_file = _patch_with_new_file(tmp_path, monkeypatch, "a.txt", b"\xe9\n")
+    write_files(tmp_path / "target", {"a.txt": "upstream"})
+
+    with pytest.raises(RuntimeError, match="already exists"):
+        new_file.apply(root=str(tmp_path / "target"))
+
+    assert (tmp_path / "target" / "a.txt").read_text() == "upstream"
+
+
+def test_new_file_that_is_not_utf8_can_already_be_there(tmp_path, monkeypatch):
+    """Nothing is lost if the content is the same."""
+    new_file = _patch_with_new_file(tmp_path, monkeypatch, "a.txt", b"\xe9\n")
+    write_files(tmp_path / "target", {"a.txt": b"\xe9\n"})
+
+    new_file.apply(root=str(tmp_path / "target"))
+
+    assert (tmp_path / "target" / "a.txt").read_bytes() == b"\xe9\n"
+
+
+@pytest.mark.parametrize(
+    "hunk", ["", "--- a/o n\n+++ b/n n\n@@ -1,1 +1,1 @@\n-1\n+2\n"]
+)
+def test_rename_can_be_reversed(tmp_path, hunk):
+    """The file gets its old name and content back."""
+    rename = "similarity index 90%\nrename from o n\nrename to n n\n"
+    text = f"diff --git a/o n b/n n\n{rename}{hunk}"
+    (tmp_path / "o n").write_text("1\n")
+
+    Patch.from_string(text).apply(root=str(tmp_path))
+    assert (tmp_path / "n n").read_text() == ("2\n" if hunk else "1\n")
+    assert Patch.from_string(text).dump() == text
+
+    Patch.from_string(text).reverse().apply(root=str(tmp_path))
+    assert (tmp_path / "o n").read_text() == "1\n"
+    assert not (tmp_path / "n n").exists()
+
+
+@pytest.mark.parametrize("name", ["a/x", "b/x"])
+@pytest.mark.parametrize("patch_type", ["diff --git a/{0} b/{0}\n", ""])
+def test_files_in_directory_named_like_a_prefix(tmp_path, name, patch_type):
+    """Files in ``a`` and ``b`` aren't mistaken for files in the root."""
+    header = patch_type.format(name)
+    source, target = (f"a/{name}", f"b/{name}") if header else (name, name)
+    mode = "{} file mode 100644\n" if header else ""
+    added = (
+        f"{header}{mode.format('new')}--- /dev/null\n+++ {target}\n@@ -0,0 +1 @@\n+1\n"
+    )
+    deleted = f"{header}{mode.format('deleted')}--- {source}\n+++ /dev/null\n@@ -1 +0,0 @@\n-1\n"
+    (tmp_path / "x").write_text("root\n")
+
+    Patch.from_string(added).apply(root=str(tmp_path))
+    assert (tmp_path / name).read_text() == "1\n"
+
+    Patch.from_string(deleted).apply(root=str(tmp_path))
+    assert not (tmp_path / name).exists()
+    assert (tmp_path / "x").read_text() == "root\n"
+
+
+def test_rename_in_directory_named_like_a_prefix(tmp_path):
+    """The right file is renamed, there is no prefix in the names of a rename."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "x").write_text("1\n")
+    (tmp_path / "x").write_text("root\n")
+    text = "diff --git a/a/x b/b/y\nsimilarity index 100%\nrename from a/x\nrename to b/y\n"
+
+    assert Patch.from_string(text).dump() == text
+    Patch.from_string(text).apply(root=str(tmp_path))
+
+    assert (tmp_path / "b" / "y").read_text() == "1\n"
+    assert (tmp_path / "x").read_text() == "root\n"
+
+    Patch.from_string(text).reverse().apply(root=str(tmp_path))
+    assert (tmp_path / "a" / "x").read_text() == "1\n"

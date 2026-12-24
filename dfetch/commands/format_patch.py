@@ -27,12 +27,12 @@ to make them usable for the upstream project.
 import argparse
 import os
 import pathlib
-import re
 
 import dfetch.commands.command
 import dfetch.manifest.project
 import dfetch.project
 from dfetch.log import get_logger
+from dfetch.manifest.manifest import Manifest
 from dfetch.project import create_super_project
 from dfetch.project.gitsubproject import GitSubProject
 from dfetch.project.subproject import SubProject
@@ -41,7 +41,7 @@ from dfetch.util.util import (
     check_no_path_traversal,
     in_directory,
 )
-from dfetch.vcs.patch import Patch, PatchAuthor, PatchInfo, PatchType
+from dfetch.vcs.patch import Patch, PatchAuthor, PatchInfo, PatchType, write_patch
 
 logger = get_logger(__name__)
 
@@ -71,11 +71,12 @@ class FormatPatch(dfetch.commands.command.Command):
             "--output-directory",
             metavar="<output_directory>",
             type=str,
-            default=".",
+            default=None,
             help=(
                 "Directory to write formatted patches to "
                 "(default: current working directory). "
-                "The output file is named formatted-<project>.patch."
+                "The output file is named after the patch. Without this option it is "
+                "prefixed with 'formatted-' if it would replace an original patch."
             ),
         )
 
@@ -85,13 +86,19 @@ class FormatPatch(dfetch.commands.command.Command):
 
         had_errors: bool = False
 
-        output_dir_path = pathlib.Path(args.output_directory).resolve()
+        output_dir_path = pathlib.Path(args.output_directory or ".").resolve()
 
         check_no_path_traversal(output_dir_path, superproject.root_directory)
 
         output_dir_path.mkdir(parents=True, exist_ok=True)
 
         with in_directory(superproject.root_directory):
+            # The original patches are still needed for the next update, only replace
+            # them if their directory was explicitly chosen as output directory.
+            reserved: set[pathlib.Path] | None = None
+            if args.output_directory is None:
+                reserved = _all_patches(superproject.manifest)
+
             for project in superproject.manifest.selected_projects(args.projects):
                 try:
                     subproject = dfetch.project.create_sub_project(project)
@@ -122,16 +129,17 @@ class FormatPatch(dfetch.commands.command.Command):
                         patch = Patch.from_file(patch_file).convert_type(
                             _determine_target_patch_type(subproject)
                         )
-                        patch.add_prefix(
-                            re.split(r"\*", subproject.source, 1)[0].rstrip("/")
-                        )
+                        patch.add_prefix(_upstream_prefix(subproject))
 
-                        output_patch_file = (
-                            output_dir_path / pathlib.Path(patch_file).name
+                        output_patch_file = _output_path(
+                            output_dir_path, patch_file, reserved
                         )
-                        output_patch_file.write_text(
+                        check_no_path_traversal(
+                            output_patch_file, superproject.root_directory
+                        )
+                        write_patch(
+                            output_patch_file,
                             patch.dump_header(patch_info) + patch.dump(),
-                            encoding="utf-8",
                         )
 
                         logger.print_info_line(
@@ -144,6 +152,45 @@ class FormatPatch(dfetch.commands.command.Command):
 
         if had_errors:
             raise RuntimeError()
+
+
+def _all_patches(manifest: Manifest) -> set[pathlib.Path]:
+    """List the patches of all projects in the *manifest*."""
+    return {
+        pathlib.Path(patch).resolve()
+        for project in manifest.projects
+        for patch in project.patch
+    }
+
+
+def _output_path(
+    output_dir: pathlib.Path, patch_file: str, reserved: set[pathlib.Path] | None
+) -> pathlib.Path:
+    """Determine where to write the formatted patch.
+
+    If there are *reserved* paths, none of these is chosen and the chosen one is added.
+    """
+    output = output_dir / pathlib.Path(patch_file).name
+    if reserved is None:
+        return output
+    while output.resolve() in reserved:
+        output = output.with_name(f"formatted-{output.name}")
+    reserved.add(output.resolve())
+    return output
+
+
+def _upstream_prefix(subproject: SubProject) -> str:
+    """Determine the directory upstream that the patch paths are relative to."""
+    source = subproject.source.rstrip("/")
+    if "*" in source:
+        return source.split("*", maxsplit=1)[0].rstrip("/")
+
+    # The directory of a single file isn't part of the patch, but its name is.
+    file = pathlib.PurePosixPath(source)
+    destination = pathlib.Path(subproject.local_path)
+    if destination.is_file() or (file.suffix and (destination / file.name).is_file()):
+        return "" if file.parent == file.parent.parent else str(file.parent)
+    return source
 
 
 def _determine_target_patch_type(subproject: SubProject) -> PatchType:

@@ -203,3 +203,11 @@ def test_archive_purl_with_version():
     url = "https://example.com/lib-1.0.tar.gz"
     purl = archive_url_to_purl(url, version="sha256:" + "a" * 64)
     assert purl.version == "sha256:" + "a" * 64
+
+
+@pytest.mark.parametrize("tag", ["nightly", "1.2.3-rc1"])
+def test_github_release_purl_keeps_complete_version(tag):
+    """Different releases should not end up with the same purl."""
+    url = f"https://github.com/org/repo/releases/download/{tag}/repo-{tag}.tar.gz"
+
+    assert archive_url_to_purl(url).version == tag

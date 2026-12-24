@@ -9,7 +9,8 @@ import textwrap
 import pytest
 import yaml
 
-from dfetch.project.metadata import InvalidMetadataError, Metadata, _strip_userinfo
+from dfetch.project.metadata import InvalidMetadataError, Metadata
+from dfetch.util.purl import strip_userinfo
 
 VALID_METADATA = """\
     dfetch:
@@ -130,8 +131,8 @@ def test_from_file_uses_defaults_for_missing_fields(tmp_path):
     ],
 )
 def test_strip_userinfo_redacts_credentials(url, expected):
-    """_strip_userinfo removes userinfo, preserves scheme/host/port/path/query."""
-    assert _strip_userinfo(url) == expected
+    """strip_userinfo removes userinfo, preserves scheme/host/port/path/query."""
+    assert strip_userinfo(url) == expected
 
 
 def _dump_metadata(tmp_path, *, remote_url, dependencies=None):

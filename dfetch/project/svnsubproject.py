@@ -10,6 +10,7 @@ from dfetch.manifest.version import Version
 from dfetch.project.metadata import Dependency
 from dfetch.project.subproject import SubProject
 from dfetch.util.license import is_license_file
+from dfetch.util.purl import strip_userinfo
 from dfetch.util.util import (
     find_matching_files,
     find_non_matching_files,
@@ -107,6 +108,21 @@ class SvnSubProject(SubProject):
 
         return (branch, branch_path, revision)
 
+    def _export_license(
+        self, root_url: str, license_file: str, revision: str, native_eol: str
+    ) -> None:
+        """Export the license to the destination, or next to it if that is a file."""
+        dest = self.local_path
+        if not os.path.isdir(dest):
+            dest = os.path.dirname(dest) or "."
+            # A license in the root is most likely the one of the superproject itself
+            if os.path.samefile(dest, ".") and os.path.lexists(license_file):
+                logger.warning(
+                    f"Kept the existing {license_file}, the one of {strip_userinfo(self.remote)} is not added"
+                )
+                return
+        SvnRepo.export(f"{root_url}/{license_file}", revision, dest, native_eol)
+
     def _remove_ignored_files(self) -> None:
         """Remove any ignored files, whilst keeping license files."""
         for file_or_dir in find_matching_files(self.local_path, self.ignore):
@@ -141,20 +157,16 @@ class SvnSubProject(SubProject):
                 os.remove(file)
             if not os.listdir(self.local_path):
                 logger.warning(
-                    f"The 'src:' filter '{self.source}' didn't match any files from '{self.remote}'"
+                    f"The 'src:' filter '{self.source}' didn't match any files "
+                    f"from '{strip_userinfo(self.remote)}'"
                 )
 
         if self.source:
             root_branch_path = f"{self.remote}/{branch_path}".strip("/")
             license_files = SvnSubProject._license_files(root_branch_path)
             if license_files:
-                dest = (
-                    self.local_path
-                    if os.path.isdir(self.local_path)
-                    else os.path.dirname(self.local_path)
-                )
-                SvnRepo.export(
-                    f"{root_branch_path}/{license_files[0]}", revision, dest, native_eol
+                self._export_license(
+                    root_branch_path, license_files[0], revision, native_eol
                 )
 
         if self.ignore:

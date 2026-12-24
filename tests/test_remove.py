@@ -4,6 +4,7 @@
 # flake8: noqa
 
 import argparse
+import os
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -12,6 +13,15 @@ import pytest
 from dfetch.commands.remove import Remove
 from dfetch.project import NoVcsSuperProject
 from tests.manifest_mock import mock_manifest
+from tests.workspace import (
+    dfetch,
+    git_commit,
+    git_superproject,
+    project,
+    requires_svn,
+    svn_repo,
+    write_manifest,
+)
 
 
 def test_remove_in_vcs_superproject_updates_manifest_in_place() -> None:
@@ -190,3 +200,42 @@ def test_remove_multiple_projects_atomically() -> None:
 
         # No backup should be created (VCS superproject)
         mocked_copyfile.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+@requires_svn
+def test_remove_single_file_also_removes_its_metadata(tmp_path, monkeypatch):
+    """The metadata of a single file is located next to it."""
+    url = svn_repo(tmp_path / "remote", {"d/a.h": "1"})
+    main = tmp_path / "super"
+    write_manifest(
+        main,
+        project("a.h", url, src="d/a.h", dst="ext/a.h"),
+        project("other", url, dst="other"),
+    )
+    monkeypatch.chdir(main)
+    assert dfetch("update")
+
+    assert dfetch("remove", "a.h")
+    assert not list((main / "ext").iterdir())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Symlinks need extra rights on Windows")
+def test_remove_does_not_follow_metadata_symlink(tmp_path, monkeypatch):
+    """Only what belongs to the project is removed, not what it links to."""
+    remote = git_commit(tmp_path / "remote", {"a": "1"})
+    main = git_superproject(
+        tmp_path / "super", project("lib", remote), project("other", remote)
+    )
+    metadata = main / "lib" / ".dfetch_data.yaml"
+    metadata.unlink()
+    metadata.symlink_to(main / "dfetch.yaml")
+    monkeypatch.chdir(main)
+
+    assert dfetch("remove", "lib")
+    assert (main / "dfetch.yaml").is_file()
+    assert not (main / "lib").exists()

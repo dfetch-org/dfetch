@@ -11,6 +11,7 @@ import pytest
 from dfetch.util.cmdline import SubprocessCommandError
 from dfetch.vcs import git_submodule
 from dfetch.vcs.git_submodule import Submodule
+from tests.workspace import dfetch, git_commit, list_files, project, write_manifest
 
 # ---------------------------------------------------------------------------
 # move_src_folder_up — path-traversal guards
@@ -428,3 +429,50 @@ def test_orphan_gitlinks_dropped_leaves_a_conflicted_gitlink_untouched(
     ).decode()
     assert index_after == index_before
     assert status_after.strip() == "AA stray"
+
+
+# ---------------------------------------------------------------------------
+# Regressions
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "root_url, rel_url, expected",
+    [
+        ("https://host/org/repo", "../lib", "https://host/org/lib"),
+        ("https://host/org/repo/", "../lib", "https://host/org/lib"),
+        ("https://host/org/repo", "../../x/lib", "https://host/x/lib"),
+        ("https://host/org/repo", "./lib", "https://host/org/repo/lib"),
+        ("git@host:org/repo", "../../x/lib", "git@host:x/lib"),
+        ("git@host:repo", "../lib", "git@host:lib"),
+        ("/project", "../lib", "/lib"),
+        ("/project", "../../lib", "lib"),
+    ],
+)
+def test_ensure_abs_url_follows_git(root_url, rel_url, expected):
+    """Relative submodule urls resolve to the same url as git uses."""
+    assert git_submodule.ensure_abs_url(root_url, rel_url) == expected
+
+
+def _fetch(tmp_path, monkeypatch, files, src):
+    remote = git_commit(tmp_path / "remote", files)
+    write_manifest(tmp_path / "super", project("lib", remote, src=src))
+    monkeypatch.chdir(tmp_path / "super")
+    assert dfetch("update")
+    return tmp_path / "super" / "lib"
+
+
+def test_src_containing_directory_with_its_own_name(tmp_path, monkeypatch):
+    """Python projects often have a ``pkg/pkg`` directory."""
+    lib = _fetch(tmp_path, monkeypatch, {"pkg/pkg/a.py": "1", "pkg/b.py": "2"}, "pkg")
+
+    assert list_files(lib) == ["b.py", "pkg/a.py"]
+
+
+def test_license_in_root_and_in_src(tmp_path, monkeypatch):
+    """The license of the repository is retained, also when src has one as well."""
+    files = {"LICENSE": "root", "pkg/LICENSE": "inner", "pkg/b.py": "2"}
+    lib = _fetch(tmp_path, monkeypatch, files, "pkg")
+
+    assert list_files(lib) == ["LICENSE", "b.py"]
+    assert (lib / "LICENSE").read_text() == "root"

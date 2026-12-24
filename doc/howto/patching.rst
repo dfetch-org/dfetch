@@ -84,7 +84,8 @@ metadata file and writes a patch file named ``some-project.patch``.
 The diff captures all tracked modifications and any new untracked files in the
 vendored directory.  Files ignored by your superproject's VCS (via
 ``.gitignore`` or ``svn:ignore``) and the ``dfetch`` metadata file itself are
-always excluded.
+always excluded.  New symbolic links are left out as well, *Dfetch* tells you when
+it does, so a patch only has content from the project itself.
 
 **Controlling which revisions are compared**
 
@@ -381,9 +382,12 @@ for a project:
 
     $ dfetch format-patch some-project
 
-This writes a ``formatted-some-project.patch`` file (or one file per patch if
-there are several) in the current directory.  Use ``--output-directory`` to
-place the formatted files in a specific location:
+This writes a formatted copy of each patch to the current directory.  A copy
+gets the same name as the patch; if the patch itself already lives there, the
+copy is prefixed with ``formatted-`` (e.g. ``formatted-some-project.patch``), so
+the original stays ready for your next update.  Use ``--output-directory`` to
+place the formatted files in a specific location, there each copy always keeps
+the name of the patch:
 
 .. code-block:: console
 

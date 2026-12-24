@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import lzma
 import os
 import pathlib
 import re
@@ -37,6 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Sequence
 from typing import overload
 
@@ -59,6 +61,16 @@ ARCHIVE_EXTENSIONS = (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".zip")
 # Safety limits applied during extraction to prevent decompression bombs.
 _MAX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB
 _MAX_MEMBER_COUNT = 10_000
+
+# Everything the standard library raises when an archive is damaged.
+_CORRUPT_ARCHIVE_ERRORS = (
+    EOFError,
+    OSError,
+    lzma.LZMAError,
+    tarfile.TarError,
+    zipfile.BadZipFile,
+    zlib.error,
+)
 
 
 def is_archive_url(url: str) -> bool:
@@ -90,14 +102,12 @@ def archive_url_to_purl(
         r"https://github\.com/(?P<org>[^/]+)/(?P<repo>[^/]+)/releases/download/(?P<version>[^/]+)/",
         download_url,
     ):
-        prefix, current_version, _ = coerce(
-            match["version"],
-        )
+        _, current_version, suffix = coerce(match["version"])
         return PackageURL(
             type="github",
             namespace=match["org"].lower(),
             name=match["repo"].lower(),
-            version=str(current_version) if current_version else prefix,
+            version=f"{current_version or ''}{suffix}",
         )
 
     parsed = urllib.parse.urlparse(download_url)
@@ -308,7 +318,10 @@ class ArchiveLocalRepo:
                         *src* is specified.
         """
         with tempfile.TemporaryDirectory() as tmp_dir:
-            ArchiveLocalRepo._extract_raw(archive_path, tmp_dir)
+            try:
+                ArchiveLocalRepo._extract_raw(archive_path, tmp_dir)
+            except _CORRUPT_ARCHIVE_ERRORS as exc:
+                raise RuntimeError(f"Failed to extract archive: {exc}") from exc
 
             # Strip a single top-level directory if the archive uses one
             top_entries = os.listdir(tmp_dir)
@@ -559,6 +572,13 @@ class ArchiveLocalRepo:
         ArchiveLocalRepo._check_no_member_traverses_symlink(members)
 
     @staticmethod
+    def _restore_executable_bits(info: zipfile.ZipInfo, path: str) -> None:
+        """Make files executable that were so when zipped; :mod:`zipfile` drops this."""
+        executable_bits = (info.external_attr >> 16) & 0o111
+        if executable_bits and os.path.isfile(path):
+            os.chmod(path, stat.S_IMODE(os.stat(path).st_mode) | executable_bits)
+
+    @staticmethod
     def _extract_raw(archive_path: str, dest_dir: str) -> None:
         """Extract archive contents to *dest_dir* without any filtering.
 
@@ -583,8 +603,10 @@ class ArchiveLocalRepo:
                     tf.extractall(dest_dir)  # nosec B202
         elif lower.endswith(".zip") or zipfile.is_zipfile(archive_path):
             with zipfile.ZipFile(archive_path) as zf:
-                ArchiveLocalRepo.check_zip_members(zf)
-                zf.extractall(dest_dir)  # nosec B202
+                for info in ArchiveLocalRepo.check_zip_members(zf):
+                    # The path can differ from the name, e.g. without a drive letter
+                    path = zf.extract(info, dest_dir)
+                    ArchiveLocalRepo._restore_executable_bits(info, path)
         else:
             raise RuntimeError(
                 f"Unsupported archive format: '{archive_path}'. "

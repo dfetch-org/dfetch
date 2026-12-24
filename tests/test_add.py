@@ -4,16 +4,21 @@
 # flake8: noqa
 
 import argparse
+import os
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 
-from dfetch.commands.add import Add
+from dfetch.commands.add import Add, _should_proceed_with_ignore, browse_tree
 from dfetch.manifest.manifest import Manifest
 from dfetch.manifest.project import ProjectEntry, ProjectEntryDict
 from dfetch.manifest.remote import Remote
+from dfetch.project import create_sub_project
+from dfetch.terminal.tree_browser import TreeNode
 from tests.manifest_mock import mock_manifest
+from tests.workspace import dfetch, git_commit, project, write_manifest
 
 # ---------------------------------------------------------------------------
 # Helper factories
@@ -902,3 +907,97 @@ def test_add_create_menu_interactive_flag():
     Add.create_menu(subparsers)
     parsed = parser.parse_args(["add", "-i", "https://example.com/repo.git"])
     assert parsed.interactive is True
+
+
+# ---------------------------------------------------------------------------
+# Regressions on real repositories
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(name="workspace")
+def _workspace(tmp_path, monkeypatch):
+    git_commit(tmp_path / "lib", {"a": "1"})
+    url = (tmp_path / "lib").as_uri()
+    write_manifest(
+        tmp_path / "super",
+        project("lib", url, dst="ext/lib"),
+        project("other", url, dst="ext/other"),
+    )
+    monkeypatch.chdir(tmp_path / "super")
+    return url
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--name", "lib"],
+        ["--dst", "../outside"],
+        ["--dst", "ext/other"],
+        ["--name", "lib/sub"],
+        ["--dst", "ext"],
+    ],
+    ids=[
+        "duplicate name",
+        "dst outside of project",
+        "dst in use",
+        "dst in other project",
+        "dst around other project",
+    ],
+)
+def test_add_rejects_what_makes_the_manifest_unusable(workspace, args):
+    """The manifest is left alone when the given fields are not usable."""
+    before = Path("dfetch.yaml").read_text()
+
+    assert not dfetch("add", workspace, *args)
+    assert Path("dfetch.yaml").read_text() == before
+
+
+def test_add_same_remote_twice_gets_its_own_destination(workspace):
+    """The guessed destination follows the name that was made unique."""
+    assert dfetch("add", workspace)
+
+    destinations = re.findall(r"dst: (\S+)", Path("dfetch.yaml").read_text())
+    assert len(destinations) == 3
+    assert len(set(destinations)) == 3
+
+
+def test_selection_in_collapsed_directory_is_not_empty():
+    """What is selected doesn't depend on what is visible."""
+    selected = TreeNode(name="a", path="d/a", is_dir=False, depth=1, selected=True)
+    collapsed = TreeNode(
+        name="d", path="d", is_dir=True, depth=0, collapsed_nodes=[selected]
+    )
+
+    with patch("dfetch.commands.add.Confirm.ask", return_value=False):
+        assert _should_proceed_with_ignore([collapsed])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such file names")
+def test_browse_tree_escapes_control_characters(tmp_path):
+    """The content of a remote repository can't be trusted."""
+    name = "\x1b[2Jé.txt"
+    remote = git_commit(tmp_path / "remote", {name: "1"})
+    subproject = create_sub_project(ProjectEntry({"name": "x", "url": str(remote)}))
+
+    with browse_tree(subproject, "main") as ls:
+        entry = ls("")[1]
+
+    assert entry.display == "\\x1b[2Jé.txt"
+    assert entry.value == name
+
+
+@pytest.mark.parametrize("name", ["@scope/lib", "C#", "a&b", "a: b", "- lib", "50%"])
+def test_add_accepts_any_name_that_fits_in_a_manifest(workspace, name):
+    """Special characters are quoted, so the project can be used like any other."""
+    assert dfetch("add", workspace, "--name", name, "--dst", "ext/special")
+
+    assert dfetch("validate")
+    assert dfetch("update", name)
+
+
+def test_add_rejects_control_characters_in_name(workspace):
+    """The manifest can't contain these."""
+    before = Path("dfetch.yaml").read_text()
+
+    assert not dfetch("add", workspace, "--name", "a\x07b")
+    assert Path("dfetch.yaml").read_text() == before

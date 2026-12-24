@@ -3,12 +3,15 @@
 # mypy: ignore-errors
 # flake8: noqa
 
+from unittest.mock import patch
+
 import pytest
 
 from dfetch.util.util import (
     copy_src_subset,
     glob_within_root,
     hash_directory,
+    legacy_hash_directory,
     prune_files_by_pattern,
     strip_glob_prefix,
 )
@@ -225,3 +228,91 @@ def test_glob_within_root_empty_pattern(tmp_path):
 
     assert safe == []
     assert escaped == []
+
+
+# ---------------------------------------------------------------------------
+# hash_directory / copy_src_subset - regressions
+# ---------------------------------------------------------------------------
+
+
+def _fill(root, names):
+    for name in names:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"content of {name}")
+
+
+def test_hash_directory_does_not_depend_on_listing_order(tmp_path):
+    """File systems list files in any order, the hash should not depend on it."""
+    _fill(tmp_path, ["a", "b", "c"])
+    in_order = [(str(tmp_path), [], ["a", "b", "c"])]
+    reversed_order = [(str(tmp_path), [], ["c", "b", "a"])]
+
+    with patch("dfetch.util.util.os.walk", return_value=in_order):
+        first = hash_directory(str(tmp_path), None)
+    with patch("dfetch.util.util.os.walk", return_value=reversed_order):
+        second = hash_directory(str(tmp_path), None)
+
+    assert first == second
+
+
+@pytest.mark.parametrize("ignored", ["sub/ignored.o", "sub/build"])
+def test_hash_directory_skips_nested_entries(tmp_path, ignored):
+    """Ignored files and directories are given relative to the hashed directory."""
+    _fill(tmp_path, ["a", "sub/b"])
+    before = hash_directory(str(tmp_path), [ignored])
+    _fill(tmp_path, [ignored if ignored.endswith(".o") else f"{ignored}/out"])
+
+    assert hash_directory(str(tmp_path), [ignored]) == before
+
+
+def test_hash_directory_only_skips_the_given_path(tmp_path):
+    """A file with the same name in another directory still counts."""
+    _fill(tmp_path, ["a", "sub/a"])
+    before = hash_directory(str(tmp_path), ["a"])
+    (tmp_path / "sub" / "a").write_text("changed")
+
+    assert hash_directory(str(tmp_path), ["a"]) != before
+
+
+def test_hash_directory_detects_change_in_single_file(tmp_path):
+    """A project can consist of a single file."""
+    file = tmp_path / "a.h"
+    file.write_text("before")
+    before = hash_directory(str(file), None)
+    file.write_text("after")
+
+    assert hash_directory(str(file), None) != before
+
+
+def test_legacy_hash_directory_matches_older_releases(tmp_path):
+    """Metadata written by Dfetch 0.14 has hashes that should still be recognised."""
+    # Older releases skipped every file with the given name, not only the one in the root
+    _fill(tmp_path, ["a", "sub/a", "sub/b"])
+
+    legacy_hash = legacy_hash_directory(str(tmp_path), ["a"])
+
+    assert legacy_hash == "226eccad8e66558c226e5c327d8270a2"
+    assert legacy_hash != hash_directory(str(tmp_path), ["a"])
+
+
+def test_copy_src_subset_supports_glob(tmp_path):
+    """The documented ``src: src/*.h`` works for archives."""
+    source, dest = tmp_path / "source", tmp_path / "dest"
+    _fill(source, ["src/a.c", "src/b.h", "src/c.h", "other/d.h"])
+    dest.mkdir()
+
+    copy_src_subset(str(source), str(dest), "src/*.h", keep_licenses=False)
+
+    assert sorted(file.name for file in dest.iterdir()) == ["b.h", "c.h"]
+
+
+def test_copy_src_subset_glob_without_match(tmp_path):
+    """A glob that matches nothing is reported to the user."""
+    _fill(tmp_path / "source", ["src/a.c"])
+    (tmp_path / "dest").mkdir()
+
+    with pytest.raises(RuntimeError, match="not found"):
+        copy_src_subset(
+            str(tmp_path / "source"), str(tmp_path / "dest"), "*.h", keep_licenses=False
+        )

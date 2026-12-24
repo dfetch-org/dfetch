@@ -11,6 +11,7 @@ or plain archive) is detected automatically.
 - :ref:`updating-basic` — fetch all projects at once
 - :ref:`updating-selective` — update a single project
 - :ref:`updating-force` — overwrite local changes
+- :ref:`updating-dfetch` — moving a team to a new *Dfetch*
 - :ref:`updating-sub-manifests` — nested manifests in dependencies
 - :ref:`updating-submodules` — Git submodules inside dependencies
 
@@ -79,6 +80,24 @@ overwrite regardless:
     Any unsaved local edits in the destination directory will be lost.
     Capture them first with ``dfetch diff`` — see :ref:`patching` for the
     full patch workflow.
+
+.. _updating-dfetch:
+
+Upgrading Dfetch in a team
+--------------------------
+
+*Dfetch* 0.15 calculates the ``hash`` in ``.dfetch_data.yaml`` in a new way, so it no
+longer depends on the order in which files are listed.  You can upgrade at any
+time: metadata from older versions is still understood, and the ``hash`` changes
+the next time a project is fetched.
+
+Older versions don't know the new ``hash`` and can report local changes that
+aren't there.  Upgrade everyone who works on a project, and its CI, at the same
+time to keep the results the same for all.
+
+Projects that are a single file get their first usable ``hash`` when they are
+fetched with 0.15.  Run ``dfetch update --force`` once to have ``dfetch check``
+detect local changes in those too.
 
 .. _updating-sub-manifests:
 

@@ -274,7 +274,7 @@ class GitRemote:
         Returns entries sorted with directories first (alphabetically),
         then files (alphabetically).
         """
-        cmd = ["git", "-C", local_path, "ls-tree", "FETCH_HEAD"]
+        cmd = ["git", "-C", local_path, "ls-tree", "-z", "FETCH_HEAD"]
         if path:
             cmd.append(path.rstrip("/") + "/")
         try:
@@ -282,8 +282,7 @@ class GitRemote:
             prefix = (path.rstrip("/") + "/") if path else ""
             entries = [
                 GitRemote._parse_ls_tree_entry(line, prefix)
-                for line in result.stdout.decode().splitlines()
-                if line.strip()
+                for line in _split_nul(result.stdout)
             ]
             entries.sort(key=lambda e: (not e[1], e[0]))  # dirs first, then files
             return entries
@@ -349,6 +348,14 @@ class GitRemote:
         safe_rm(temp_dir, within=Path(temp_dir).parent)
 
         return exists
+
+
+def _split_nul(output: bytes) -> list[str]:
+    """Split the output of a git command that was run with ``-z``.
+
+    Without ``-z`` git quotes and escapes paths with non-ASCII characters.
+    """
+    return [os.fsdecode(entry) for entry in output.split(b"\0") if entry]
 
 
 def _parse_eol_attributes(output: str) -> dict[str, str]:
@@ -599,26 +606,37 @@ class GitLocalRepo:
         ignore: Sequence[str] | None = None,
         reverse: bool = False,
     ) -> str:
-        """Generate a relative diff patch."""
+        """Generate a relative diff patch.
+
+        Bytes that are not valid UTF-8 are kept as surrogate escapes, so the
+        patch can be written to disk unaltered.
+        """
         with in_directory(self._path):
             cmd = [
                 "git",
+                "-c",
+                "core.quotePath=false",  # Patches with quoted names can't be applied
                 "diff",
                 "--relative",
                 "--binary",  # Add binary content
                 "--no-ext-diff",  # Don't allow external diff tools
                 "--no-color",
+                "--unified=3",  # Without context changes can end up elsewhere
+                "--no-textconv",  # The real content is needed to apply the patch
+                "--find-renames",  # And not copies, these can't be applied
             ]
 
             if reverse:
                 cmd.extend(["-R", "--src-prefix=b/", "--dst-prefix=a/"])
+            else:
+                cmd.extend(["--src-prefix=a/", "--dst-prefix=b/"])
 
             cmd.extend(GitLocalRepo._build_hash_args(old_hash, new_hash))
             cmd.extend(GitLocalRepo._build_ignore_args(ignore))
 
             result = run_on_cmdline(logger, cmd)
 
-        return str(result.stdout.decode())
+        return str(result.stdout.decode(errors="surrogateescape"))
 
     def ignored_files(self) -> Sequence[str]:
         """List of ignored files in this repository.
@@ -630,20 +648,19 @@ class GitLocalRepo:
             return []
 
         with in_directory(self._path):
-            return list(
+            return _split_nul(
                 run_on_cmdline(
                     logger,
                     [
                         "git",
                         "ls-files",
+                        "-z",
                         "--ignored",
                         "--others",
                         "--exclude-standard",
                         ".",
                     ],
-                )
-                .stdout.decode()
-                .splitlines()
+                ).stdout
             )
 
     def any_changes_or_untracked(self) -> bool:
@@ -664,6 +681,7 @@ class GitLocalRepo:
                         "git",
                         "status",
                         "--porcelain",
+                        "--untracked-files=normal",
                         "--",
                         ".",
                     ],
@@ -697,12 +715,10 @@ class GitLocalRepo:
     def untracked_files_patch(self, ignore: Sequence[str] | None = None) -> Patch:
         """Create a diff for untracked files."""
         with in_directory(self._path):
-            untracked_files = (
+            untracked_files = _split_nul(
                 run_on_cmdline(
-                    logger, ["git", "ls-files", "--others", "--exclude-standard"]
-                )
-                .stdout.decode()
-                .splitlines()
+                    logger, ["git", "ls-files", "-z", "--others", "--exclude-standard"]
+                ).stdout
             )
 
             if ignore:
@@ -777,16 +793,24 @@ class GitLocalRepo:
         with in_directory(self._path):
             result = run_on_cmdline(
                 logger,
-                ["git", "branch", "--contains", sha],
+                [
+                    "git",
+                    "branch",
+                    "--no-column",
+                    "--contains",
+                    sha,
+                    "--format=%(refname)",
+                ],
             )
 
-        branches: list[str] = [
-            branch.strip()
-            for branch in result.stdout.decode().split("*")
-            if branch.strip() and "HEAD detached at" not in branch.strip()
+        # A detached HEAD is listed as "(HEAD detached at <sha>)"
+        branches = [
+            ref.removeprefix("refs/heads/")
+            for ref in result.stdout.decode().splitlines()
+            if ref.startswith("refs/heads/")
         ]
 
-        return "" if not branches else branches[0]
+        return branches[0] if branches else ""
 
     def _get_git_config_value(self, key: str) -> str:
         """Read a single git config value from the local repo.

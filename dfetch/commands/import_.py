@@ -20,7 +20,7 @@ import dfetch.commands.command
 from dfetch import DEFAULT_MANIFEST_NAME
 from dfetch.log import get_logger
 from dfetch.manifest.manifest import ManifestBuilder
-from dfetch.manifest.project import ProjectEntry
+from dfetch.manifest.project import ProjectEntry, is_url_base
 from dfetch.manifest.remote import Remote
 from dfetch.project import determine_superproject_vcs
 
@@ -54,7 +54,7 @@ class Import(dfetch.commands.command.Command):
             for remote in sorted(
                 remotes, key=lambda remote: len(remote.url), reverse=True
             ):
-                if project.remote_url.startswith(remote.url):
+                if is_url_base(remote.url, project.remote_url):
                     project.set_remote(remote)
                     break
 
@@ -156,7 +156,7 @@ def _calculate_solution_score(
     for url in projects_urls:
         minimum = len(url)
         for remote in solution:
-            if url.startswith(remote):
+            if is_url_base(remote, url):
                 minimum = min(minimum, len(url) - len(remote))
         score += minimum
 
