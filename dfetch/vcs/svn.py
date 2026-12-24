@@ -1,5 +1,6 @@
 """Svn repository."""
 
+import configparser
 import contextlib
 import fnmatch
 import functools
@@ -135,6 +136,23 @@ _DEFAULT_IGNORES = [
     ".DS_Store",
     "[Tt]humbs.db",
 ]
+
+
+def _configured_ignores() -> Sequence[str]:
+    """Get the patterns that svn ignores according to the configuration of the user."""
+    user_config = (
+        pathlib.Path(os.environ.get("APPDATA", ""), "Subversion", "config")
+        if os.name == "nt"
+        else pathlib.Path.home() / ".subversion" / "config"
+    )
+    config = configparser.ConfigParser(strict=False, interpolation=None)
+    try:
+        config.read(["/etc/subversion/config", user_config], encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError) as exc:
+        logger.debug(f"Using the default ignores of svn: {exc}")
+        return _DEFAULT_IGNORES
+    configured = config.get("miscellany", "global-ignores", fallback=None)
+    return _DEFAULT_IGNORES if configured is None else configured.split()
 
 
 def _without_matches(names: list[str], patterns: Sequence[str]) -> list[str]:
@@ -558,7 +576,8 @@ class SvnRepo:
         props = SvnRepo._inherited_property(
             "svn:global-ignores", pathlib.PurePath(directory).as_posix()
         )
-        return [*_DEFAULT_IGNORES, *re.sub(r"(?m)^.* - ", "", props).split()]
+        inherited = re.sub(r"(?m)^.* - ", "", props).splitlines()
+        return [*_configured_ignores(), *filter(None, map(str.strip, inherited))]
 
     @staticmethod
     def export(url: str, rev: str = "", dst: str = ".", native_eol: str = "") -> None:
