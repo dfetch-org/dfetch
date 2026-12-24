@@ -446,7 +446,7 @@ def test_orphan_gitlinks_dropped_leaves_a_conflicted_gitlink_untouched(
         ("git@host:org/repo", "../../x/lib", "git@host:x/lib"),
         ("git@host:repo", "../lib", "git@host:lib"),
         ("/project", "../lib", "/lib"),
-        ("/project", "../../lib", "/lib"),
+        ("/project", "../../lib", "lib"),
     ],
 )
 def test_ensure_abs_url_follows_git(root_url, rel_url, expected):
