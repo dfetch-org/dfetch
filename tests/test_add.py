@@ -10,10 +10,11 @@ from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 
-from dfetch.commands.add import Add
+from dfetch.commands.add import Add, _should_proceed_with_ignore, browse_tree
 from dfetch.manifest.manifest import Manifest
 from dfetch.manifest.project import ProjectEntry, ProjectEntryDict
 from dfetch.manifest.remote import Remote
+from dfetch.terminal.tree_browser import TreeNode
 from tests.manifest_mock import mock_manifest
 from tests.workspace import dfetch, git_commit, project, write_manifest
 
@@ -944,3 +945,14 @@ def test_add_same_remote_twice_gets_its_own_destination(workspace):
     destinations = re.findall(r"dst: (\S+)", Path("dfetch.yaml").read_text())
     assert len(destinations) == 3
     assert len(set(destinations)) == 3
+
+
+def test_selection_in_collapsed_directory_is_not_empty():
+    """What is selected doesn't depend on what is visible."""
+    selected = TreeNode(name="a", path="d/a", is_dir=False, depth=1, selected=True)
+    collapsed = TreeNode(
+        name="d", path="d", is_dir=True, depth=0, collapsed_nodes=[selected]
+    )
+
+    with patch("dfetch.commands.add.Confirm.ask", return_value=False):
+        assert _should_proceed_with_ignore([collapsed])
