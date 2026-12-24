@@ -6,6 +6,7 @@ Release 0.15.0 (unreleased)
 * Fix ``add -i`` crashing when browsing an SVN tag (#1461)
 * Fix a failed update removing the files that were already vendored (#1461)
 * Fix ignored files in subdirectories being reported as local changes (#1461)
+* Fix local changes check depending on the order in which files are listed (#1461)
 
 Release 0.14.4 (released 2026-08-28)
 ====================================
