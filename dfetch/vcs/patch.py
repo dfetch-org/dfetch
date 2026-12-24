@@ -185,6 +185,8 @@ class Patch:
         ]
         for item in non_utf8_files:
             _create_file(item, root)
+        for item in self._patchset.items:
+            _keep_directory(item)
 
         if not self._patchset.apply(strip=0, root=root, fuzz=fuzz):
             raise RuntimeError(
@@ -333,6 +335,19 @@ def _encode(text: str) -> bytes:
 def _decode(data: bytes) -> str:
     """Decode patch content, keeping bytes that aren't UTF-8 as surrogate escapes."""
     return data.decode("utf-8", errors="surrogateescape")
+
+
+def _keep_directory(item: patch_ng.Patch) -> None:
+    """Add the prefixes that patch_ng strips from added, deleted and renamed files.
+
+    They are already gone, without them files in a directory ``a`` or ``b`` would
+    be mistaken for files in the root.
+    """
+    if b"/dev/null" in (item.source, item.target) or _is_rename(item):
+        if item.source != b"/dev/null":
+            item.source = b"a/" + item.source
+        if item.target != b"/dev/null":
+            item.target = b"b/" + item.target
 
 
 def _is_rename(item: patch_ng.Patch) -> bool:
