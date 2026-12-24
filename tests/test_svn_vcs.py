@@ -165,6 +165,21 @@ def test_export_rejects_non_digit_revision():
 # ---------------------------------------------------------------------------
 
 
+def test_externals_with_multiple_revisions():
+    """The dash in ``-r <rev>`` isn't mistaken for the ``<path> -`` separator."""
+    output = os.linesep.join(
+        ["ext - -r 2 ^/tags/v1/b one", "-r 3 ^/trunk/b two", "-r4 ^/trunk/c three"]
+    )
+
+    externals = SvnRepo._parse_externals(output, "file:///repo", "/top")
+
+    assert [(ext.path, ext.revision) for ext in externals] == [
+        ("ext/one", "2"),
+        ("ext/two", "3"),
+        ("ext/three", "4"),
+    ]
+
+
 @requires_svn
 def test_browse_tag(tmp_path):
     """``trunk`` and ``branches`` don't have a directory with the name of the tag."""
