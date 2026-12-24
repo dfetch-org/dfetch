@@ -11,6 +11,7 @@ from dfetch.vcs.svn import SvnRepo
 from tests.workspace import (
     dfetch,
     git_commit,
+    git_setting,
     git_superproject,
     list_files,
     project,
@@ -207,3 +208,42 @@ def test_diff_of_special_file_names_can_be_applied(
 
     assert {file: (main / file).read_text() for file in changed} == changed
     assert list_files(main / "lib") == sorted([name, f"new {name}"])
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "diff.context=0",
+        "diff.mnemonicPrefix=true",
+        "diff.noprefix=true",
+        "diff.renames=copies",
+    ],
+)
+def test_diff_does_not_depend_on_git_settings(tmp_path, monkeypatch, setting):
+    """The patch can be applied, whatever the user configured for ``git diff``."""
+    content = "1\n2\n3\n4\n5\n"
+    remote = git_commit(tmp_path / "remote", {"a": content})
+    entry = project("lib", remote, patch="lib.patch")
+    main = git_superproject(tmp_path / "super", entry)
+    monkeypatch.chdir(main)
+    changed = {"lib/a": content + "6\n", "lib/copy": content + "7\n"}
+    git_commit(main, changed)
+    git_setting(monkeypatch, setting)
+
+    assert dfetch("diff", "lib")
+    assert dfetch("update", "--force")
+
+    assert "--- a/a\n+++ b/a\n" in (main / "lib.patch").read_text()
+    assert {file: (main / file).read_text() for file in changed} == changed
+
+
+def test_diff_has_the_real_content(tmp_path, monkeypatch):
+    """A ``textconv`` filter is for reading a diff, not for applying it."""
+    _, main = _vendored(tmp_path, monkeypatch, {"a": "one\n"})
+    git_commit(main, {".gitattributes": "a diff=upper\n"})
+    write_files(main, {"lib/a": "two\n"})
+    git_setting(monkeypatch, "diff.upper.textconv=git hash-object")
+
+    assert dfetch("diff", "lib")
+
+    assert "-one\n+two\n" in (main / "lib.patch").read_text()
