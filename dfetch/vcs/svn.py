@@ -482,15 +482,26 @@ class SvnRepo:
     @staticmethod
     def untracked_files(path: str, ignore: Sequence[str]) -> list[str]:
         """Get list of untracked files in the working copy."""
-        files = []
+        files: list[str] = []
         for line in _run_svn(["status", path]).splitlines():
             if line.startswith("?"):
-                file_path = line[1:].strip()
-                if not any(
-                    pathlib.Path(file_path).match(pattern) for pattern in ignore
-                ):
-                    files.append(file_path)
-        return files
+                files += SvnRepo._files_below(line[1:].strip())
+        return [
+            file_path
+            for file_path in files
+            if not any(pathlib.Path(file_path).match(pattern) for pattern in ignore)
+        ]
+
+    @staticmethod
+    def _files_below(path: str) -> list[str]:
+        """List all files in *path*; svn only reports the top of an untracked directory."""
+        if not os.path.isdir(path):
+            return [path]
+        return sorted(
+            os.path.join(root, name)
+            for root, _, files in os.walk(path)
+            for name in files
+        )
 
     @staticmethod
     def export(url: str, rev: str = "", dst: str = ".", native_eol: str = "") -> None:
