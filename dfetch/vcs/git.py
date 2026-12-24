@@ -785,16 +785,17 @@ class GitLocalRepo:
         with in_directory(self._path):
             result = run_on_cmdline(
                 logger,
-                ["git", "branch", "--contains", sha],
+                ["git", "branch", "--contains", sha, "--format=%(refname)"],
             )
 
-        branches: list[str] = [
-            branch.strip()
-            for branch in result.stdout.decode().split("*")
-            if branch.strip() and "HEAD detached at" not in branch.strip()
+        # A detached HEAD is listed as "(HEAD detached at <sha>)"
+        branches = [
+            ref.removeprefix("refs/heads/")
+            for ref in result.stdout.decode().splitlines()
+            if ref.startswith("refs/heads/")
         ]
 
-        return "" if not branches else branches[0]
+        return branches[0] if branches else ""
 
     def _get_git_config_value(self, key: str) -> str:
         """Read a single git config value from the local repo.
