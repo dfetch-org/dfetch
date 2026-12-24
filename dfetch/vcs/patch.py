@@ -90,8 +90,10 @@ class Patch:
 
     @staticmethod
     def _unified_diff_new_file(path: Path, target: str) -> list[str]:
-        """Create a unified diff for a new file."""
-        with path.open("r", encoding="utf-8", errors="replace") as new_file:
+        """Create a unified diff for a new file, keeping its exact line endings."""
+        with path.open(
+            "r", encoding="utf-8", errors="replace", newline="\n"
+        ) as new_file:
             lines = new_file.readlines()
 
         return list(
@@ -193,7 +195,7 @@ class Patch:
                     f"@@ -{h.startsrc},{h.linessrc} +{h.starttgt},{h.linestgt} @@"
                 )
                 for line in h.text:
-                    patch_lines.append(line.rstrip(b"\r\n").decode("utf-8"))
+                    patch_lines.append(line.removesuffix(b"\n").decode("utf-8"))
         return "\n".join(patch_lines) + "\n" if patch_lines else ""
 
     def dump_header(self, patch_info: PatchInfo) -> str:
@@ -354,7 +356,7 @@ def _reverse_patch(patch_text: str) -> str:
             deletions: list[bytes] = []
 
             for line in hunk.text:
-                line = line.rstrip(b"\r\n")
+                line = line.removesuffix(b"\n")
                 if line.startswith(b"+"):
                     additions.append(b"-" + line[1:])
                 elif line.startswith(b"-"):
