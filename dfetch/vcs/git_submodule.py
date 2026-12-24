@@ -179,26 +179,30 @@ def get_submodule_urls(toplevel: str, origin_url: str) -> dict[str, str]:
         ["git", "config", "--file", toplevel + "/.gitmodules", "--get-regexp", "url"],
     )
     return {
-        str(match.group(1)): ensure_abs_url(origin_url, str(match.group(2)))
+        str(match.group(1)): ensure_abs_url(origin_url or toplevel, str(match.group(2)))
         for match in re.finditer(r"submodule\.(.*)\.url\s+(.*)", result.stdout.decode())
     }
 
 
 def ensure_abs_url(root_url: str, rel_url: str) -> str:
-    """Make sure the given url is an absolute url."""
-    if not rel_url.startswith("../"):
+    """Make sure the given url is an absolute url.
+
+    Follows git, which treats urls starting with ``./`` or ``../`` as relative
+    to the url of the superproject.
+    """
+    if not rel_url.startswith(("./", "../")):
         return rel_url
 
-    new_root_url = root_url.split("/")
-    new_rel_url = rel_url.split("/")
-    for elt in new_rel_url.copy():
-        if elt != "..":
-            break
+    base = root_url.rstrip("/")
+    separator = "/"
+    while rel_url.startswith(("./", "../")):
+        step, _, rel_url = rel_url.partition("/")
+        if step == "..":
+            # Also step over the ':' in scp-like urls, e.g. git@host:repo.git
+            separator = "/" if "/" in base else ":"
+            base = base.rpartition(separator)[0]
 
-        new_root_url.pop()
-        new_rel_url.pop(0)
-
-    return "/".join(new_root_url + new_rel_url)
+    return f"{base}{separator}{rel_url}" if base else rel_url
 
 
 # ---------------------------------------------------------------------------
