@@ -145,14 +145,45 @@ def _configured_ignores() -> Sequence[str]:
         if os.name == "nt"
         else pathlib.Path.home() / ".subversion" / "config"
     )
-    config = configparser.ConfigParser(strict=False, interpolation=None)
     try:
-        config.read(["/etc/subversion/config", user_config], encoding="utf-8")
+        options = _read_svn_options(
+            "miscellany", [pathlib.Path("/etc/subversion/config"), user_config]
+        )
     except (configparser.Error, UnicodeDecodeError) as exc:
         logger.debug(f"Using the default ignores of svn: {exc}")
         return _DEFAULT_IGNORES
-    configured = config.get("miscellany", "global-ignores", fallback=None)
-    return _DEFAULT_IGNORES if configured is None else configured.split()
+    if "global-ignores" not in options:
+        return _DEFAULT_IGNORES
+    return _expand_option("global-ignores", options).split()
+
+
+def _read_svn_options(section: str, paths: Sequence[pathlib.Path]) -> dict[str, str]:
+    """Get the options in *section*, later *paths* take precedence.
+
+    Like in svn the case of section names doesn't matter, and options that are
+    missing in *section* are taken from the section ``DEFAULT``.
+    """
+    options: dict[str, dict[str, str]] = {"default": {}, section: {}}
+    for path in paths:
+        config = configparser.ConfigParser(
+            strict=False, interpolation=None, default_section=""
+        )
+        config.read(path, encoding="utf-8")
+        for name in config.sections():
+            options.setdefault(name.lower(), {}).update(config[name])
+    return options["default"] | options[section]
+
+
+def _expand_option(name: str, options: dict[str, str], *parents: str) -> str:
+    """Get option *name* with each ``%(other)s`` replaced by that option, if it exists."""
+
+    def expand(reference: re.Match[str]) -> str:
+        other = reference[1].lower()
+        if other not in options or other in (name, *parents):
+            return reference[0]
+        return _expand_option(other, options, name, *parents)
+
+    return re.sub(r"%\((.+?)\)s", expand, options[name])
 
 
 def _without_matches(names: list[str], patterns: Sequence[str]) -> list[str]:
@@ -349,14 +380,14 @@ class SvnRepo:
             return SvnRepo._inherited_property("svn:auto-props", directory)
 
     @staticmethod
-    def _inherited_property(name: str, directory: str) -> str:
+    def _inherited_property(name: str, directory: str, *options: str) -> str:
         """Get a property of the deepest existing versioned ancestor of *directory*."""
         for candidate in _self_and_ancestors(directory):
             if not os.path.isdir(candidate):
                 continue
             try:
                 result = _run_svn_raw(
-                    ["propget", name, "--show-inherited-props", candidate]
+                    ["propget", name, "--show-inherited-props", *options, candidate]
                 )
             except SshHostKeyError:
                 raise
@@ -574,10 +605,11 @@ class SvnRepo:
     def _global_ignores(directory: str) -> list[str]:
         """Get the patterns that svn ignores in any directory below *directory*."""
         props = SvnRepo._inherited_property(
-            "svn:global-ignores", pathlib.PurePath(directory).as_posix()
+            "svn:global-ignores", pathlib.PurePath(directory).as_posix(), "--verbose"
         )
-        inherited = re.sub(r"(?m)^.* - ", "", props).splitlines()
-        return [*_configured_ignores(), *filter(None, map(str.strip, inherited))]
+        # Only the lines with a value are indented this much
+        values = re.findall(r"(?m)^ {4}(.*)$", props)
+        return [*_configured_ignores(), *filter(None, map(str.strip, values))]
 
     @staticmethod
     def export(url: str, rev: str = "", dst: str = ".", native_eol: str = "") -> None:
