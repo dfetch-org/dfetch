@@ -203,10 +203,13 @@ class Metadata:
         if os.path.isdir(self._destination):
             return os.path.realpath(os.path.join(self._destination, self.FILENAME))
 
-        filename = f"{self.BASENAME}-{os.path.basename(self._destination)}.{self.EXT}"
-        return os.path.realpath(
-            os.path.join(os.path.dirname(self._destination), filename)
-        )
+        return os.path.realpath(self.single_file_path(self._destination))
+
+    @classmethod
+    def single_file_path(cls, destination: str) -> str:
+        """Path to the metadata, next to *destination*, of a project that is one file."""
+        filename = f"{cls.BASENAME}-{os.path.basename(destination)}.{cls.EXT}"
+        return os.path.join(os.path.dirname(destination), filename)
 
     def __eq__(self, other: object) -> bool:
         """Check if other object is the same."""
