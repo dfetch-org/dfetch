@@ -18,6 +18,7 @@ from dfetch.vcs.patch import (
     PatchType,
     _reverse_patch,
 )
+from tests.workspace import git_commit, sh, write_files
 
 
 def _normalize(patch: str) -> str:
@@ -353,3 +354,14 @@ def test_patch_prefix_new_file(tmp_path):
     )
 
     assert prefixed_patch.dump() == expected_patch
+
+
+# ---------------------------------------------------------------------------
+# Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_patch_from_missing_file():
+    """A patch in the manifest that doesn't exist is reported to the user."""
+    with pytest.raises(RuntimeError, match="not found"):
+        Patch.from_file("does-not-exist.patch")
